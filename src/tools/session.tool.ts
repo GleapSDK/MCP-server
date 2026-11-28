@@ -95,7 +95,7 @@ export const registerSessionTools = (server: McpServer) => {
     {
       title: "Wrap Up",
       description:
-        "Post the end-of-turn summary of a Gleap coding session, shown as the session's next-step card: a short recap (what is now true, then what is not done or not verified) and at most one question for the operator with one or two actions, recommended first. Actions: merge_pr, open_pr or review_changes (the session has an open PR), open_preview (a preview is running). Customer replies are not a wrap-up action: ask your operator in your own conversation and send the approved text with send_message. Reply-only buttons are not supported: Gleap cannot send a reply to an agent on the operator's machine. Address the session like report_progress (sessionId, or ticketId).",
+        "Post the end-of-turn summary of a Gleap coding session, shown as the session's next-step card: a short recap (what is now true, then what is not done or not verified) and at most one question for the operator with one or two actions, recommended first. Actions: merge_pr, open_pr or review_changes (the session has an open PR), open_preview (a preview is running). Customer replies are not a wrap-up action: send them with send_message, as your session's rule for customer messages says. Reply-only buttons are not supported: Gleap cannot send a reply to an agent on the operator's machine. Address the session like report_progress (sessionId, or ticketId).",
       inputSchema: WrapUpArgs.shape,
       annotations: { ...WRITE, idempotentHint: false },
     },

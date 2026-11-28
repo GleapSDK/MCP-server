@@ -184,7 +184,7 @@ Error results set `isError: true`. Reads retry transient API failures (5xx, 429,
 
 ## Prompts and MCP Apps view
 
-- Prompts `fix_ticket` and `answer_ticket` (argument `ticket`: `#number` or id) start a ticket workflow with the workflow text and a ticket summary.
+- Prompts `fix_ticket`, `answer_ticket` and `solve_ticket` (argument `ticket`: `#number` or id) start a ticket workflow with the workflow text and a ticket summary.
 - `update_plan`, `wrap_up`, `share_screenshot` and `publish_artifact` carry `_meta.ui.resourceUri = "ui://gleap/kai-session"`: hosts that support [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) render the result inline from `structuredContent.view`; every other client reads the text content.
 
 ## Examples

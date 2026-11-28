@@ -71,7 +71,7 @@ export const ReportProgressArgs = z.object({
     .max(300)
     .optional()
     .describe(
-      "One sentence the customer may read, when the step matters to them (you reproduced the problem, a fix is being tested). In the customer's language, plain text, no internal details (file paths, code, branch names). It is status, not a message: Gleap shows it where the customer asks \"any update?\". To tell the customer something, ask your operator and send it with send_message. With a PR, customerUpdateMessage and customerShipMessage take its place."
+      "One sentence the customer may read, when the step matters to them (you reproduced the problem, a fix is being tested). In the customer's language, plain text, no internal details (file paths, code, branch names). It is status, not a message: Gleap shows it where the customer asks \"any update?\". To tell the customer something, send it with send_message, as your session's rule for customer messages says. With a PR, customerUpdateMessage and customerShipMessage take its place."
     ),
   prUrl: z
     .string()

@@ -49,6 +49,7 @@ import { registerTeamTools } from "./tools/team.tool.js";
 import { registerSettingsTools } from "./tools/settings.tool.js";
 import { registerTicketTools } from "./tools/ticket.tool.js";
 import { registerTicketCardTools } from "./tools/ticketCard.tool.js";
+import { registerTicketToolTools } from "./tools/ticketTools.tool.js";
 import { registerWorkflowTools } from "./tools/workflow.tool.js";
 import { registerWorkflowBuilderTools } from "./tools/workflowBuilder.tool.js";
 import { registerSetupTools } from "./tools/setup.tool.js";
@@ -195,6 +196,7 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerImageTools(server);
     registerProgressTools(server);
     registerSessionTools(server);
+    registerTicketToolTools(server);
     registerSkillTools(server);
     // The team's databases: Kai Code runs on a ticket only (utils/sessionScope.ts).
     registerDatabaseTools(server);

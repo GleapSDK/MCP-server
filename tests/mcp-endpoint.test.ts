@@ -191,6 +191,15 @@ describe('OAuth bearer tokens', () => {
     assert.ok(!JSON.stringify(gleapApi.requests).includes(token));
   });
 
+  test('accepts a token without a resource, which names the issuer as its audience', async () => {
+    const client = await connect({ authorization: `Bearer ${await tokenFor({ audience: ISSUER })}` });
+    await callText(client, 'get_teams');
+    await client.close();
+    assert.equal(gleapApi.requests.length, 1);
+    assert.equal(gleapApi.requests[0].headers.authorization, `Bearer ${API_KEY}`);
+    assert.equal(gleapApi.requests[0].headers.project, 'oauth-project');
+  });
+
   const refused: Array<[string, () => Promise<string>]> = [
     ['a token for another resource', () => tokenFor({ audience: 'https://elsewhere.test/mcp' })],
     ['an expired token', () => tokenFor({ expiresAt: Math.floor(Date.now() / 1000) - 120 })],

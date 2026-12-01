@@ -40,7 +40,7 @@ export const registerMessageTools = (server: McpServer) => {
     {
       title: "Send Message",
       description:
-        "Send a reply to the customer on a ticket, or add an internal note with isNote: true (the customer never sees notes). The text supports Markdown (bold, italic, links, lists, headings, code); workflow customer replies stay plain text. A reply reaches the customer right away, so send one only when the user asked for it or approved the text; to have them review it, show it to them in your own conversation first, or stage it in the ticket with draft_reply_to_composer. A coding agent working a ticket passes its sessionId: the reply is sent as the agent, and the result lists customer messages you have not read yet (read them before you go on). Once a PR is registered with report_progress, Gleap sends the fix and release messages itself, so a manual \"fixed\" or \"live\" reply would message the customer twice.",
+        "Send a reply to the customer on a ticket, or add an internal note with isNote: true (the customer never sees notes). The text supports Markdown (bold, italic, links, lists, headings, code); workflow customer replies stay plain text. A reply reaches the customer right away, so send one only when the user asked for it or approved the text, or your coding session's brief says you send replies yourself; to have them review it, show it to them in your own conversation first, or stage it in the ticket with draft_reply_to_composer. A coding agent working a ticket passes its sessionId: the reply is sent as the agent, and the result lists customer messages you have not read yet (read them before you go on). Once a PR is registered with report_progress, Gleap sends the fix and release messages itself, so a manual \"fixed\" or \"live\" reply would message the customer twice.",
       inputSchema: SendMessageArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -71,7 +71,7 @@ export const registerMessageTools = (server: McpServer) => {
     {
       title: "Draft Reply to Composer",
       description:
-        "Stage a drafted reply in the ticket's dashboard composer for a human to review, edit and send. Nothing is sent to the customer. The draft appears instantly for everyone viewing the ticket and replaces any existing draft (so it can also revise one); it is cleared once a reply is sent or the team dismisses it. Use it when the user asks for a draft or wants to review a reply in the ticket before it goes out, not as a side effect of another request; to send a reply, use send_message. The text supports Markdown. A coding agent working a ticket in a Gleap session cannot use it: ask your operator in your own conversation and send with send_message.",
+        "Stage a drafted reply in the ticket's dashboard composer for a human to review, edit and send. Nothing is sent to the customer. The draft appears instantly for everyone viewing the ticket and replaces any existing draft (so it can also revise one); it is cleared once a reply is sent or the team dismisses it. Use it when the user asks for a draft or wants to review a reply in the ticket before it goes out, not as a side effect of another request; to send a reply, use send_message. The text supports Markdown. A coding agent working a ticket in a Gleap session cannot use it: it sends with send_message, as its session's rule for customer messages says.",
       inputSchema: DraftReplyToComposerArgs.shape,
       annotations: {
         readOnlyHint: false,

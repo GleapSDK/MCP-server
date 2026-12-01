@@ -68,7 +68,7 @@ export const WrapUpArgs = z.object({
           .enum(WRAP_UP_ACTIONS)
           .optional()
           .describe(
-            "merge_pr | open_pr | review_changes (need the session's open PR), open_preview (needs a running preview). send_customer_update is removed: ask your operator in your own conversation and send the reply with send_message.",
+            "merge_pr | open_pr | review_changes (need the session's open PR), open_preview (needs a running preview). send_customer_update is removed: send customer replies with send_message, as your session's rule for customer messages says.",
           ),
         message: z
           .string()
@@ -125,6 +125,10 @@ export const PublishArtifactArgs = z.object({
     .regex(/^[a-f0-9]{24}$/i, "must be an artifactId from an earlier publish_artifact result")
     .optional()
     .describe("Pass the artifactId from an earlier result to publish a new version of the same page instead of a new one."),
+});
+
+export const GetSessionBriefArgs = z.object({
+  sessionId: SESSION_ID.unwrap().describe("The 24-char Gleap coding-session id your kickoff names."),
 });
 
 export const GetTicketScreenshotArgs = z.object({

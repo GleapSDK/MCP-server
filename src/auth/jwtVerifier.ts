@@ -26,7 +26,8 @@ export async function verifyGleapJwt(
 ): Promise<GleapTokenClaims> {
   const { payload } = await jwtVerify(token, jwks, {
     issuer: GLEAP_AUTH_ISSUER,
-    audience: MCP_SERVER_URLS,
+    // A client that sends no OAuth "resource" (Microsoft Copilot Studio) gets a token for the issuer.
+    audience: [...MCP_SERVER_URLS, GLEAP_AUTH_ISSUER],
     algorithms: ["RS256"],
     clockTolerance: 30,
   });

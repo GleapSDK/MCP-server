@@ -59,7 +59,7 @@ Below 5, say why. No praise, no nice-to-haves, no formatting-only remarks.
 ## Topics
 
 ### Credentials and auth (critical)
-- Critical: an API key, project id or user taken from tool arguments instead of `getCredsOrThrow()`; the OAuth token itself sent to the Gleap API or anywhere else (the API gets the token's `api_key` claim); a token accepted from a query string; a weaker check in `src/auth/` (issuer, audience = `MCP_SERVER_URLS`, `RS256`, required claims).
+- Critical: an API key, project id or user taken from tool arguments instead of `getCredsOrThrow()`; the OAuth token itself sent to the Gleap API or anywhere else (the API gets the token's `api_key` claim); a token accepted from a query string; a weaker check in `src/auth/` (issuer, audience = `MCP_SERVER_URLS` or the issuer for a client that sent no `resource`, `RS256`, required claims).
 - Critical: a request to a host other than `GLEAP_API_BASE` or `GLEAP_AUTH_ISSUER` that carries credentials, or a URL from arguments fetched without a host check.
 
 ### Customer-session scope (critical)

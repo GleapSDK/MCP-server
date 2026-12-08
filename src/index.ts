@@ -10,6 +10,7 @@ import cors from "cors";
 import "dotenv/config";
 import express from "express";
 import { createGleapOAuthProvider } from "./auth/gleapOAuthProvider.js";
+import { withRootResourceMetadata } from "./auth/rootResourceMetadata.js";
 import {
   CORS_ALLOWED_HEADERS,
   GLEAP_AUTH_ISSUER,
@@ -92,12 +93,15 @@ const publicUrls = MCP_SERVER_URLS.map((url) => {
     url: serverUrl.href,
     host: serverUrl.host,
     resourceMetadataUrl,
-    metadataRouter: mcpAuthMetadataRouter({
-      oauthMetadata,
-      resourceServerUrl: serverUrl,
-      scopesSupported: GLEAP_SCOPES,
-      resourceName: "Gleap MCP Server",
-    }),
+    metadataRouter: withRootResourceMetadata(
+      mcpAuthMetadataRouter({
+        oauthMetadata,
+        resourceServerUrl: serverUrl,
+        scopesSupported: GLEAP_SCOPES,
+        resourceName: "Gleap MCP Server",
+      }),
+      resourceMetadataUrl,
+    ),
     bearerAuth: requireBearerAuth({ verifier: provider, resourceMetadataUrl }),
   };
 });
@@ -222,7 +226,8 @@ app.use(
     credentials: false,
     methods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowedHeaders: CORS_ALLOWED_HEADERS,
-    exposedHeaders: ["mcp-session-id"],
+    // www-authenticate: a client in a browser reads where to sign in from the 401.
+    exposedHeaders: ["mcp-session-id", "www-authenticate"],
     maxAge: 600,
   }),
 );

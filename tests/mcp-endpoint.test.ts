@@ -105,6 +105,21 @@ describe('HTTP', () => {
     assert.deepEqual(metadata.authorization_servers, [ISSUER]);
   });
 
+  test('the protected resource metadata is also served at the host root, for clients that leave out the resource path', async () => {
+    const response = await fetch(`${app.origin}/.well-known/oauth-protected-resource`);
+    assert.equal(response.status, 200);
+    const metadata = await response.json();
+    assert.equal(metadata.resource, RESOURCE);
+    assert.deepEqual(metadata.authorization_servers, [ISSUER]);
+  });
+
+  test('a client in a browser may read where to sign in from the 401', async () => {
+    const response = await post(LIST_TOOLS, { origin: 'https://client.example' });
+    assert.equal(response.status, 401);
+    const exposed = (response.headers.get('access-control-expose-headers') ?? '').toLowerCase().split(/\s*,\s*/);
+    assert.ok(exposed.includes('www-authenticate'), `exposed headers: ${exposed.join(', ')}`);
+  });
+
   test('the authorization server metadata points at Gleap with PKCE', async () => {
     const metadata = await (await fetch(`${app.origin}/.well-known/oauth-authorization-server`)).json();
     assert.equal(metadata.issuer, ISSUER);

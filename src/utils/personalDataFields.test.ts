@@ -262,6 +262,17 @@ describe("the contact's name is replaced in the texts of the same answer", () =>
     });
   });
 
+  test('a contact with a handle: links and texts with a word of the handle stay whole', () => {
+    const value = {
+      picture: 'https://staticfiles.gleap.io/a/gleap.png',
+      text: 'Answer from the Gleap dashboard for gleap_devs',
+    };
+    assert.deepEqual(hidePersonalFields(value, peopleEverywhere({ names: ['gleap_devs'], userIds: [] })), {
+      picture: 'https://staticfiles.gleap.io/a/gleap.png',
+      text: 'Answer from the Gleap dashboard for [name]',
+    });
+  });
+
   test('ids and values Gleap sets itself keep their value even when they hold the name', () => {
     const value = { id: 'harper', ticketId: TICKET_ID, tags: ['Harper', 'vip'], status: 'HARPER', statusLabel: 'Harper', type: 'harper', text: 'Harper wrote' };
     assert.deepEqual(hidePersonalFields(value, peopleEverywhere({ names: ['Harper'], userIds: [] })), { ...value, text: '[name] wrote' });

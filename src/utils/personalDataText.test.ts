@@ -156,6 +156,55 @@ describe('a contact Gleap knows by name is replaced where a text names them', ()
     );
   });
 
+  test('a name that is a handle is replaced as a whole, never by the words inside it', () => {
+    const people = knownPeople({ names: ['gleap_devs', 'dom99', 'x.sara.x'], userIds: [] });
+    assert.equal(
+      maskKnownPeople('Antwort aus dem Gleap-Dashboard von gleap_devs und Gleap Devs, dom99 and Dom, sara and x.sara.x', people),
+      'Antwort aus dem Gleap-Dashboard von [name] und [name], [name] and Dom, sara and [name]',
+    );
+  });
+
+  test('a handle next to a real name: the real name still counts', () => {
+    const people = knownPeople({ names: ['Sara Miller (sara_m92)'], userIds: [] });
+    assert.equal(maskKnownPeople('Sara wrote as sara_m92; m92 is a model', people), '[name] wrote as [name]; m92 is a model');
+  });
+
+  test('a handle made of letters: its words count as a name only when capitalized', () => {
+    const people = knownPeople({ names: ['sara.miller', 'dark_knight'], userIds: [] });
+    assert.equal(
+      maskKnownPeople('Sorry about that, Sara. Ms Miller wrote as sara.miller; a miller grinds, the dark mode and the knight class stay', people),
+      'Sorry about that, [name]. Ms [name] wrote as [name]; a miller grinds, the dark mode and the knight class stay',
+    );
+  });
+
+  test('a number in a name is no name of its own', () => {
+    const people = knownPeople({ names: ['Anna 2024', 'Guest 12345', 'Lena 2.0'], userIds: [] });
+    assert.equal(
+      maskKnownPeople('Anna 2024 and Anna asked on 2024-11-03 about order 12345 and version 2.0', people),
+      '[name] and [name] asked on 2024-11-03 about order 12345 and version 2.0',
+    );
+  });
+
+  test('names joined by other punctuation are still names', () => {
+    const people = knownPeople({ names: ['Smith,John', 'Sara/Tom', 'ジョン・スミス'], userIds: [] });
+    assert.equal(maskKnownPeople('Hi John, Smith here. Sara and Tom too, ジョンさん', people), 'Hi [name], [name] here. [name] and [name] too, [name]さん');
+  });
+
+  test('a short handle is replaced as written, capitalized and in upper case', () => {
+    const people = knownPeople({ names: ['bo7'], userIds: [] });
+    assert.equal(maskKnownPeople('bo7, Bo7 and BO7 wrote; bO7 did not', people), '[name], [name] and [name] wrote; bO7 did not');
+  });
+
+  test('a one-word handle is found whatever the number of other names', () => {
+    const names = [...Array.from({ length: 400 }, (_, i) => `Person Family${i} Longname`), 'dom99'];
+    assert.equal(maskKnownPeople('dom99 and DOM99 wrote', knownPeople({ names, userIds: [] })), '[name] and [name] wrote');
+  });
+
+  test("Gleap's own name is no contact name", () => {
+    const people = knownPeople({ names: ['Gleap Support', 'Gleap'], userIds: [] });
+    assert.equal(maskKnownPeople('Open the Gleap dashboard, says Gleap Support', people), 'Open the Gleap dashboard, says [name]');
+  });
+
   test('a user id with other characters is found as it is', () => {
     assert.equal(maskKnownPeople('id auth0|65f1c2 failed', knownPeople({ names: [], userIds: ['auth0|65f1c2'] })), 'id [user id] failed');
   });

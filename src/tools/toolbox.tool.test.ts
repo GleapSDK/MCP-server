@@ -55,6 +55,8 @@ beforeEach(() => {
     const params: Record<string, unknown> = { ...config.params };
     const body: unknown = typeof config.data === "string" ? JSON.parse(config.data) : config.data;
     sent.push({ method, url, params, body });
+    // The bulk route's answer: every ticket matched, one skipped.
+    if (url === `${API}/tickets/bulk` && method === "put") return { data: { matchedCount: 2, modifiedCount: 1, skippedCount: 1, mode: "full" }, status: 200, statusText: "OK", headers: {}, config };
     if (url !== `${API}/settings`) throw new Error(`unexpected request ${method} ${url}`);
     if (failing?.method === method) {
       const response = { data: { message: "Permission denied" }, status: failing.status, statusText: "Error", headers: {}, config };
@@ -208,6 +210,38 @@ describe("update_sla saves single slaOptions fields through the settings registr
   test("nothing to change -> refused before any request", async () => {
     const result = await call("update_sla", {});
     assert.equal(result.isError, true);
+    assert.equal(sent.length, 0);
+  });
+});
+
+describe("bulk_update_tickets untag takes tags off through the bulk route", () => {
+  const ticketIds = ["a".repeat(24), "b".repeat(24)];
+
+  test("one bulk request per tag, with the untag action and the ids", async () => {
+    const result = await call("bulk_update_tickets", { ticketIds, action: "untag", tags: ["nutrition", "training"] });
+    assert.equal(result.isError, false);
+    assert.deepEqual(
+      writes().map((request) => request.body),
+      ["nutrition", "training"].map((tag) => ({ action: "untag", selection: { ids: ticketIds }, payload: { tag } })),
+    );
+    assert.match(result.text, /Took \\"nutrition\\" off 1 ticket of 2 \(1 skipped: did not have this exact tag/);
+    assert.match(result.text, /Took \\"training\\" off 1 ticket of 2/);
+  });
+
+  test("tag keeps its own skip reason, one sentence per tag", async () => {
+    const result = await call("bulk_update_tickets", { ticketIds, action: "tag", tags: ["nutrition"] });
+    assert.match(result.text, /Tagged 1 ticket of 2 with \\"nutrition\\" \(1 skipped: already done or not possible on their board\)/);
+  });
+
+  test("another action reports one sentence", async () => {
+    const result = await call("bulk_update_tickets", { ticketIds, action: "close" });
+    assert.match(result.text, /Changed 1 ticket of 2 \(1 skipped/);
+  });
+
+  test("untag without tags -> refused before any request", async () => {
+    const result = await call("bulk_update_tickets", { ticketIds, action: "untag" });
+    assert.equal(result.isError, true);
+    assert.match(result.text, /untag needs tags/);
     assert.equal(sent.length, 0);
   });
 });

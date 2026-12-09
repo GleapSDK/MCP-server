@@ -16,6 +16,7 @@ import {
 } from "../schemas/toolbox.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { getCredsOrThrow } from "../utils/credentials.js";
+import { type BulkResultRow, bulkResultMessage, missingBulkField } from "../utils/bulkTickets.js";
 import { REMOVED_TOOL_ANNOTATIONS, removedToolResponse } from "../utils/removedTool.js";
 import {
   gleapGetData,
@@ -92,19 +93,16 @@ export const registerToolboxTools = (server: McpServer) => {
     {
       title: "Bulk Update Tickets",
       description:
-        "Change many tickets in one call: tag, close, assign, move to a team, set a priority, snooze or archive. Use it whenever two or more tickets change the same way (\"tag every refund ticket with refund\"): find them first (search_tickets / find_tickets), then pass every id. Respects each ticket's board and the person's access; tickets that already have a tag, or whose board lacks the priority, are skipped and counted.",
+        "Change many tickets in one call: tag, untag (take a tag off), close, assign, move to a team, set a priority, snooze or archive. Use it whenever two or more tickets change the same way (\"tag every refund ticket with refund\"): find them first (search_tickets / find_tickets), then pass every id. Respects each ticket's board and the person's access; tickets that already have a tag, that lack the tag to take off, or whose board lacks the priority, are skipped and counted.",
       inputSchema: BulkUpdateTicketsArgs.shape,
       annotations: { ...WRITE, destructiveHint: true },
     },
     async (args): Promise<GleapApiResponse> => {
       const ids = [...new Set(args.ticketIds)];
-      const needs: Record<string, unknown> = { tag: args.tags?.length, assign: args.userId, team: args.teamId, priority: args.priority, snooze: args.snoozeMinutes };
-      if (args.action in needs && !needs[args.action]) {
-        const field = { tag: "tags", assign: "userId", team: "teamId", priority: "priority", snooze: "snoozeMinutes" }[args.action as "tag"];
-        return validationErrorResponse(`${args.action} needs ${field}.`);
-      }
+      const missing = missingBulkField(args);
+      if (missing) return validationErrorResponse(`${args.action} needs ${missing}.`);
       const payloads: Array<Record<string, unknown>> =
-        args.action === "tag"
+        args.action === "tag" || args.action === "untag"
           ? (args.tags ?? []).map((tag) => ({ tag }))
           : [
               {
@@ -115,7 +113,7 @@ export const registerToolboxTools = (server: McpServer) => {
                 ...(args.action === "snooze" ? { duration: (args.snoozeMinutes ?? 0) * 60 } : {}),
               },
             ];
-      const results: Array<{ tag?: string; matched: number; changed: number; skipped: number }> = [];
+      const results: BulkResultRow[] = [];
       for (const payload of payloads) {
         const response = await gleapPut("/tickets/bulk", { action: args.action, selection: { ids }, payload });
         if (failed(response)) return response;
@@ -127,12 +125,11 @@ export const registerToolboxTools = (server: McpServer) => {
           skipped: Number(data.skippedCount ?? 0),
         });
       }
-      const changed = results.reduce((sum, row) => sum + row.changed, 0);
       return wrapResponse({
         action: args.action,
         tickets: ids.length,
         results,
-        message: `${args.action === "tag" ? `Tagged` : "Changed"} ${changed} ${changed === 1 ? "ticket" : "tickets"} of ${ids.length}${results.some((row) => row.skipped) ? ` (${results.reduce((sum, row) => sum + row.skipped, 0)} skipped: already done or not possible on their board)` : ""}.`,
+        message: bulkResultMessage({ action: args.action, results, total: ids.length }),
       });
     },
   );

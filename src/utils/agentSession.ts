@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GleapApiResponse } from "../types/index.js";
-import { agentSessionIdOf, getAgentSessionId } from "./credentials.js";
+import { agentSessionIdOf, getAgentSessionId, hidesPersonalData } from "./credentials.js";
+import { maskPersonalText } from "./personalDataText.js";
 
 /**
  * A coding session works a ticket through this server (Hard tickets, SPEC §2,
@@ -195,6 +196,12 @@ export const withSessionSignals = (result: GleapApiResponse, signals: Signals): 
   };
 };
 
+/** The customer's messages as a connection that hides personal data gets them (personalDataMode.ts). */
+const withoutPersonalData = (signals: Signals): Signals => ({
+  ...signals,
+  messages: signals.messages.map((message) => ({ ...message, text: maskPersonalText(message.text) })),
+});
+
 /**
  * Patch `server.registerTool` so every tool registered afterwards runs as one
  * tool call of the session it names (see the header). Call once per server
@@ -212,7 +219,7 @@ export const applyAgentSessionSignals = (server: McpServer): void => {
       const sessionId = named ?? getAgentSessionId() ?? undefined;
       const call: ToolCall = { ...(sessionId ? { sessionId } : {}), explicit: !!named, signals: { stop: false, staleThread: false, messages: [] } };
       const result = await toolCalls.run(call, () => handler(...handlerArgs));
-      return withSessionSignals(result, call.signals);
+      return withSessionSignals(result, hidesPersonalData() ? withoutPersonalData(call.signals) : call.signals);
     };
     return originalRegisterTool(name, meta, withSignals as any);
   };

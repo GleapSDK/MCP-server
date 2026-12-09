@@ -1,8 +1,8 @@
 import axios, { AxiosError, AxiosResponse } from "axios";
-import { API_TIMEOUT, GLEAP_API_BASE } from "../config/index.js";
+import { API_TIMEOUT, GLEAP_API_BASE, INTERNAL_PROXY_SECRET } from "../config/index.js";
 import { GleapApiResponse } from "../types/index.js";
 import { agentSessionHeaders, noteSessionSignals } from "./agentSession.js";
-import { getCredsOrThrow, getSessionScope } from "./credentials.js";
+import { getCredsOrThrow, getSessionScope, hidesPersonalData } from "./credentials.js";
 
 // -------- Headers --------
 
@@ -16,6 +16,8 @@ export const defaultHeaders = (apiKey: string, projectId: string) => ({
   // A customer-scoped caller (Kai Support, the analyst) is scoped on the Server too, not only by this server's
   // tool policy: the Server leaves out what that customer may not see (round 6: kaiSupportFinding).
   ...(getSessionScope() ? { "x-gleap-scope-session": getSessionScope() as string } : {}),
+  // The API accepts the key of a connection that hides personal data only from this server (utils/personalDataMode.ts).
+  ...(hidesPersonalData() && INTERNAL_PROXY_SECRET ? { "x-gleap-proxy-secret": INTERNAL_PROXY_SECRET } : {}),
 });
 
 /**

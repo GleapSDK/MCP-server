@@ -39,6 +39,7 @@ export function createGleapOAuthProvider(): ProxyOAuthServerProvider {
             apiKey: project.api_key,
             error: project.api_key ? undefined : (project.error ?? "unavailable"),
           })),
+          hidePersonalData: claims.hide_personal_data === true,
           userId: claims.sub,
         },
       };

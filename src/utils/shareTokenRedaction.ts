@@ -38,7 +38,7 @@ const isShareTokenKey = (key: string): boolean =>
 const SIGNED_HEAD_KEYS = ["userId", "kind", "kid", "at"];
 const SECRET_OBJECT_KEYS = ["authtokens"];
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;

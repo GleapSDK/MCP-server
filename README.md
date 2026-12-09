@@ -584,6 +584,7 @@ and refresh the client's tool discovery before using the new tools.
 | `GLEAP_API_BASE` | *(required)* | Gleap REST API base URL, e.g. `https://api.gleap.io/v3` |
 | `GLEAP_AUTH_ISSUER` | `https://api.gleap.io` | OAuth issuer URL, also accepted as audience for clients that send no `resource` |
 | `GLEAP_JWKS_URI` | `{GLEAP_AUTH_ISSUER}/.well-known/jwks.json` | JWKS endpoint for token verification |
+| `INTERNAL_PROXY_SECRET` | (unset) | The Gleap API's `INTERNAL_PROXY_SECRET` of the same region. Sent with the API calls of connections that hide personal data; without it the API refuses those calls |
 | `MCP_SERVER_URL` | `http://localhost:{PORT}/mcp` | Public URL of this server (used as OAuth audience) |
 | `MCP_SERVER_URL_ALIASES` | *(none)* | Other public URLs this server answers on, comma-separated (e.g. the legacy `https://mcp.gleap.io/mcp`). Each host serves its own OAuth metadata, and tokens for any of them are accepted. |
 | `PORT` | `3000` | HTTP port |

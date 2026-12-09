@@ -45,6 +45,15 @@ export const MCP_SERVER_URLS: string[] = [
 
 export const GLEAP_SCOPES: string[] = [];
 
+/**
+ * What one of Gleap's own services proves itself to the Gleap API with (the
+ * Server's INTERNAL_PROXY_SECRET, the same value per region). The API accepts
+ * the key of a connection that hides personal data only with it, so this
+ * server sends it for those connections and for no other. Unset: their calls
+ * are refused by the API, and nothing else changes.
+ */
+export const INTERNAL_PROXY_SECRET = (process.env.INTERNAL_PROXY_SECRET ?? "").trim();
+
 // Domain verification for the OpenAI plugin directory. OpenAI shows this token
 // in the plugin submission form and fetches it from
 // /.well-known/openai-apps-challenge to prove we own the MCP hostname.

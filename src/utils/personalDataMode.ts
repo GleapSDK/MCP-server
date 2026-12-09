@@ -24,11 +24,15 @@ import { isPlainObject } from "./shareTokenRedaction.js";
  *     (personalDataText.ts). A reply still works: it goes by ticket id.
  *  3. OPEN: the team's own content and settings stay as they are.
  *
- * What it is not. It limits what a model reads through these tools, and it is
- * no access control: the Gleap API does not know the choice, so the key
- * inside the token still reads everything the person's role allows. It finds
- * no name inside a sentence. And a header API key carries no claim, so a
- * connection by key is never hidden.
+ * The masking happens here, not in the Gleap API. So Gleap marks the
+ * connection's key too and accepts a marked key only from this server, which
+ * proves itself with INTERNAL_PROXY_SECRET (utils/api.ts): an application
+ * that takes the key out of its token cannot read around the masking, and
+ * the same key sent here by header is hidden as well (utils/credentials.ts).
+ *
+ * What it is not. It finds no name inside a sentence. And a project's own
+ * secret API key carries no mark, so a connection by that key is never
+ * hidden.
  *
  * Enforced centrally (`applyPersonalDataMode`).
  */

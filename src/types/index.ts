@@ -22,8 +22,9 @@ export type Creds = {
   /**
    * This connection hides personal data, in every project it covers: the
    * `hide_personal_data` claim of a verified Bearer token, which Gleap sets
-   * when the person switched "Hide contact details" on while connecting. A
-   * header API key never carries it. See utils/personalDataMode.ts.
+   * when the person switched "Hide contact details" on while connecting, or
+   * the same mark inside the key itself (utils/credentials.ts). See
+   * utils/personalDataMode.ts.
    */
   hidePersonalData?: boolean;
   /**

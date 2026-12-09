@@ -25,6 +25,23 @@ const ticketPinOfKey = (apiKey: unknown): string | undefined => {
   }
 };
 
+/**
+ * Whether a key is the one of a connection that hides personal data: the
+ * `hidePersonalData` claim the Gleap API writes into that connection's
+ * delegate key (Server delegateApiKey.ts). Read from any key, also one from a
+ * header that nothing here can check: the mark only ever restricts, and the
+ * API checks the key's signature on every call.
+ */
+const keyHidesPersonalData = (apiKey: unknown): boolean => {
+  if (typeof apiKey !== "string" || !apiKey) return false;
+  try {
+    return decodeJwt(apiKey).hidePersonalData === true;
+  } catch {
+    // Not a JWT (a project's secret API key): no mark.
+    return false;
+  }
+};
+
 /** A Gleap coding-session id: 24 hex characters, nothing else. */
 export const AGENT_SESSION_ID_RE = /^[a-f0-9]{24}$/i;
 
@@ -62,7 +79,7 @@ export const readCreds = (req: express.Request): Creds | null => {
       // Multi-project grants only, even when down to one project (see utils/projectSelection.ts).
       ...(Array.isArray(projects) && projects.length > 0 ? { projects } : {}),
       scopes: auth?.scopes as string[] | undefined,
-      ...(authExtra.hidePersonalData === true ? { hidePersonalData: true } : {}),
+      ...(authExtra.hidePersonalData === true || keyHidesPersonalData(authExtra.apiKey) ? { hidePersonalData: true } : {}),
       sessionScope,
       ...(runTicketPin ? { runTicketPin } : {}),
       ...(agentSessionId ? { agentSessionId } : {}),
@@ -88,7 +105,13 @@ export const readCreds = (req: express.Request): Creds | null => {
     )?.trim() ?? "";
 
   if (!apiKey || !projectId) return null;
-  return { apiKey, projectId, sessionScope, ...(agentSessionId ? { agentSessionId } : {}) };
+  return {
+    apiKey,
+    projectId,
+    sessionScope,
+    ...(agentSessionId ? { agentSessionId } : {}),
+    ...(keyHidesPersonalData(apiKey) ? { hidePersonalData: true } : {}),
+  };
 };
 
 /** The customer-session scope of this request, or null for full access. */

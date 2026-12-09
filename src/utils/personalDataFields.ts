@@ -1,4 +1,4 @@
-import { maskPersonalText, type MaskOptions } from "./personalDataText.js";
+import { knownPeople, maskKnownPeople, maskPersonalText, type Contacts, type KnownPeople, type MaskOptions } from "./personalDataText.js";
 import { isPlainObject } from "./shareTokenRedaction.js";
 
 /**
@@ -13,11 +13,13 @@ import { isPlainObject } from "./shareTokenRedaction.js";
  *    customer's own user id, custom attributes, the original email, a
  *    screenshot link) becomes HIDDEN, so it reads as "there, not shown" and
  *    never as "empty".
- *  - Every other string is scanned for patterns (personalDataText.ts).
+ *  - Every other string is scanned for patterns (personalDataText.ts), and
+ *    for the names and user ids of the contacts the answer is about: Gleap's
+ *    own texts name the customer (a reply's "…, Sara.", a finding, a summary).
  *
  * Keys are matched by name, not by tool, so an answer nobody projected is
- * covered as well. A name typed into a message has no key and no pattern: it
- * stays. Leaf module: no I/O, and the input is never changed.
+ * covered as well. A name of somebody the answer is not about has no key and
+ * no pattern: it stays. Leaf module: no I/O, and the input is never changed.
  */
 
 export const HIDDEN = "[hidden]";
@@ -125,7 +127,7 @@ const personRef = (person: Record<string, unknown>): Record<string, unknown> => 
 
 const personOrId = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(personOrId);
-  if (isPlainObject(value)) return DOCUMENT_KEYS.some((key) => key in value) ? personRef(value) : hidePersonalFields(value);
+  if (isPlainObject(value)) return DOCUMENT_KEYS.some((key) => key in value) ? personRef(value) : hideFields(value);
   // A count or a flag under the same key is no person.
   if (typeof value !== "string") return value;
   return OBJECT_ID.test(value) ? value : HIDDEN;
@@ -139,7 +141,7 @@ const attachmentTypes = (value: unknown): unknown =>
 
 /** A message's sender is an id, or the name an email came from. */
 const senderId = (value: unknown): unknown => {
-  if (typeof value !== "string") return hidePersonalFields(value);
+  if (typeof value !== "string") return hideFields(value);
   return OBJECT_ID.test(value) ? value : HIDDEN;
 };
 
@@ -156,11 +158,11 @@ const asksForThePerson = (key: string): boolean => {
 };
 
 const formAnswers = (form: unknown): unknown => {
-  if (!isPlainObject(form)) return hidePersonalFields(form);
+  if (!isPlainObject(form)) return hideFields(form);
   return Object.fromEntries(
     Object.entries(form).map(([key, answer]) => [
       key,
-      isEmpty(answer) ? answer : asksForThePerson(key) ? HIDDEN : hidePersonalFields(answer),
+      isEmpty(answer) ? answer : asksForThePerson(key) ? HIDDEN : hideFields(answer),
     ]),
   );
 };
@@ -183,15 +185,116 @@ const hideField = (key: string, value: unknown): unknown => {
   const rule = FIELD_RULES.get(name);
   if (rule) return rule(value);
   if (typeof value === "string") return scanString(key, value);
-  if (Array.isArray(value)) return value.map((item) => (typeof item === "string" ? scanString(key, item) : hidePersonalFields(item)));
-  return hidePersonalFields(value);
+  if (Array.isArray(value)) return value.map((item) => (typeof item === "string" ? scanString(key, item) : hideFields(item)));
+  return hideFields(value);
 };
 
-/** A copy of `value` (any JSON) without the personal data this module knows; see the header. */
-export const hidePersonalFields = (value: unknown): unknown => {
+/** `value` without the fields that name a person, every other string scanned for patterns. */
+const hideFields = (value: unknown): unknown => {
   if (typeof value === "string") return maskPersonalText(value);
-  if (Array.isArray(value)) return value.map(hidePersonalFields);
+  if (Array.isArray(value)) return value.map(hideFields);
   if (!isPlainObject(value)) return value;
   if (looksLikePerson(value)) return personRef(value);
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, hideField(key, child)]));
 };
+
+// Keys whose object is a contact. A company is no person: its name stays out of the names to replace.
+const CONTACT_KEYS = new Set([...PERSON_KEYS].filter((key) => !key.startsWith("compan")));
+const MAX_PEOPLE = 2_000;
+// Values Gleap sets itself, which a model filters and writes back by: a tag "Billing" or a status stays as it is.
+const OWN_VALUE_KEY = /^(?:tags?|type|status|priority|lang|channel|senderType|dashboardUrl|shareUrl)$|Label$|Type$/;
+
+type ContactList = { names: string[]; userIds: string[] };
+
+/**
+ * The contacts an answer carries. A contact that hangs on a record with an id
+ * (a ticket's `session`) belongs to that record: in a list of fifty tickets a
+ * contact called Mark must not turn "Mark as done" into "[name] as done" in
+ * the other forty-nine. `seen` counts contacts with or without a name.
+ */
+export type PeopleFound = { everywhere: ContactList; byRecord: Map<string, ContactList>; seen: number };
+
+export const nobody = (): PeopleFound => ({ everywhere: { names: [], userIds: [] }, byRecord: new Map(), seen: 0 });
+
+/** Contacts that belong to no record: their names are replaced in every text. */
+export const peopleEverywhere = (contacts: Contacts): PeopleFound => ({
+  everywhere: { names: [...contacts.names], userIds: [...contacts.userIds] },
+  byRecord: new Map(),
+  seen: contacts.names.length + contacts.userIds.length,
+});
+
+const addOnce = (list: string[], value: unknown): void => {
+  if (typeof value === "string" && value.trim() && !list.includes(value)) list.push(value);
+};
+
+const listOf = (found: PeopleFound, recordId: string | null): ContactList => {
+  if (!recordId) return found.everywhere;
+  const known = found.byRecord.get(recordId);
+  if (known) return known;
+  const list: ContactList = { names: [], userIds: [] };
+  found.byRecord.set(recordId, list);
+  return list;
+};
+
+const idOf = (node: Record<string, unknown>): string | null => {
+  const id = node.id ?? node._id;
+  return typeof id === "string" && id ? id : null;
+};
+
+/** The contacts `value` (any JSON) carries, added to `into`. Past MAX_PEOPLE contacts it stops reading. */
+export const peopleIn = (value: unknown, into: PeopleFound = nobody()): PeopleFound => {
+  const visit = (node: unknown, at: { key: string; record: string | null }): void => {
+    if (Array.isArray(node)) return node.forEach((item) => visit(item, at));
+    if (!isPlainObject(node) || into.seen >= MAX_PEOPLE) return;
+    const isContact = CONTACT_KEYS.has(at.key.toLowerCase()) || looksLikePerson(node);
+    if (isContact) {
+      into.seen += 1;
+      const list = listOf(into, at.record);
+      addOnce(list.names, node.name);
+      addOnce(list.userIds, node.userId);
+    }
+    const record = isContact ? at.record : (idOf(node) ?? at.record);
+    for (const [key, child] of Object.entries(node)) visit(child, { key, record });
+  };
+  visit(value, { key: "", record: null });
+  return into;
+};
+
+/** Every contact of `found`, whatever record it belongs to. */
+export const everyoneIn = (found: PeopleFound): ContactList => {
+  const all: ContactList = { names: [...found.everywhere.names], userIds: [...found.everywhere.userIds] };
+  for (const list of found.byRecord.values()) {
+    for (const name of list.names) addOnce(all.names, name);
+    for (const userId of list.userIds) addOnce(all.userIds, userId);
+  }
+  return all;
+};
+
+/** Every string of `value` without the names of its contacts: a record's own, and the ones that belong to no record. */
+const withoutPeople = (value: unknown, found: PeopleFound): unknown => {
+  const everywhere = knownPeople(found.everywhere);
+  const inRecord = (recordId: string | null, outer: KnownPeople): KnownPeople => {
+    const own = recordId ? found.byRecord.get(recordId) : undefined;
+    if (!own) return outer;
+    return knownPeople({ names: [...found.everywhere.names, ...own.names], userIds: [...found.everywhere.userIds, ...own.userIds] });
+  };
+  const visit = (node: unknown, at: { key: string; people: KnownPeople }): unknown => {
+    if (typeof node === "string") {
+      const keeps = ID_KEY.test(at.key) || TIME_KEY.test(at.key) || OWN_VALUE_KEY.test(at.key);
+      return keeps ? node : maskKnownPeople(node, at.people);
+    }
+    if (Array.isArray(node)) return node.map((item) => visit(item, at));
+    if (!isPlainObject(node)) return node;
+    const people = inRecord(idOf(node), at.people);
+    return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, visit(child, { key, people })]));
+  };
+  return visit(value, { key: "", people: everywhere });
+};
+
+/**
+ * A copy of `value` (any JSON) without the personal data this module knows; see
+ * the header. `found`: the contacts whose names to replace in its texts; by
+ * default the ones `value` itself carries.
+ */
+export const hidePersonalFields = (value: unknown, found: PeopleFound = peopleIn(value)): unknown =>
+  found.seen === 0 ? hideFields(value) : withoutPeople(hideFields(value), found);

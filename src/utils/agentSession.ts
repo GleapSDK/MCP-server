@@ -2,7 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GleapApiResponse } from "../types/index.js";
 import { agentSessionIdOf, getAgentSessionId, hidesPersonalData } from "./credentials.js";
-import { maskPersonalText } from "./personalDataText.js";
+import { everyoneIn, type PeopleFound } from "./personalDataFields.js";
+import { collectingPeople } from "./personalDataPeople.js";
+import { knownPeople, maskKnownPeople, maskPersonalText } from "./personalDataText.js";
 
 /**
  * A coding session works a ticket through this server (Hard tickets, SPEC §2,
@@ -196,11 +198,18 @@ export const withSessionSignals = (result: GleapApiResponse, signals: Signals): 
   };
 };
 
-/** The customer's messages as a connection that hides personal data gets them (personalDataMode.ts). */
-const withoutPersonalData = (signals: Signals): Signals => ({
-  ...signals,
-  messages: signals.messages.map((message) => ({ ...message, text: maskPersonalText(message.text) })),
-});
+/**
+ * The customer's messages as a connection that hides personal data gets them
+ * (personalDataMode.ts): scanned for patterns, and for the names of the
+ * contacts the call learned about.
+ */
+const withoutPersonalData = (signals: Signals, found: PeopleFound): Signals => {
+  const people = knownPeople(everyoneIn(found));
+  return {
+    ...signals,
+    messages: signals.messages.map((message) => ({ ...message, text: maskKnownPeople(maskPersonalText(message.text), people) })),
+  };
+};
 
 /**
  * Patch `server.registerTool` so every tool registered afterwards runs as one
@@ -218,8 +227,11 @@ export const applyAgentSessionSignals = (server: McpServer): void => {
       const named = takesArgs ? agentSessionIdOf(handlerArgs[0]?.sessionId) : undefined;
       const sessionId = named ?? getAgentSessionId() ?? undefined;
       const call: ToolCall = { ...(sessionId ? { sessionId } : {}), explicit: !!named, signals: { stop: false, staleThread: false, messages: [] } };
-      const result = await toolCalls.run(call, () => handler(...handlerArgs));
-      return withSessionSignals(result, hidesPersonalData() ? withoutPersonalData(call.signals) : call.signals);
+      const run = (): Promise<GleapApiResponse> => toolCalls.run(call, () => handler(...handlerArgs));
+      if (!hidesPersonalData()) return withSessionSignals(await run(), call.signals);
+      // The personal-data wrapper further in joins this call's collecting, so both replace the same names.
+      const { value, people } = await collectingPeople(run);
+      return withSessionSignals(value, withoutPersonalData(call.signals, people));
     };
     return originalRegisterTool(name, meta, withSignals as any);
   };

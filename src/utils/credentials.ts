@@ -62,6 +62,7 @@ export const readCreds = (req: express.Request): Creds | null => {
       // Multi-project grants only, even when down to one project (see utils/projectSelection.ts).
       ...(Array.isArray(projects) && projects.length > 0 ? { projects } : {}),
       scopes: auth?.scopes as string[] | undefined,
+      ...(authExtra.hidePersonalData === true ? { hidePersonalData: true } : {}),
       sessionScope,
       ...(runTicketPin ? { runTicketPin } : {}),
       ...(agentSessionId ? { agentSessionId } : {}),
@@ -101,6 +102,9 @@ export const getAgentSessionId = (): string | null =>
 /** The ticket this request's Kai Code run key is pinned to, or null (every other caller). */
 export const getRunTicketPin = (): string | null =>
   requestContext.getStore()?.runTicketPin ?? null;
+
+/** Whether this connection hides personal data (utils/personalDataMode.ts). */
+export const hidesPersonalData = (): boolean => requestContext.getStore()?.hidePersonalData === true;
 
 export const getCredsOrThrow = (): Creds => {
   const ctx = requestContext.getStore();

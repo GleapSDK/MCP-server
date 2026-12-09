@@ -134,7 +134,7 @@ const passesLuhn = (digits: string): boolean => {
 // Card numbers: 13-19 digits (spaces or dashes allowed), a card-network first
 // digit (3-6, which also keeps millisecond timestamps out) and a valid Luhn
 // checksum.
-const looksLikeCardNumber = (candidate: string): boolean => {
+export const looksLikeCardNumber = (candidate: string): boolean => {
   const digits = candidate.replace(/\D/g, "");
   return (
     digits.length >= 13 &&

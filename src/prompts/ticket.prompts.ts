@@ -3,8 +3,9 @@ import { z } from "zod";
 import { fetchWorkflow } from "../tools/session.tool.js";
 import { gleapGetData } from "../utils/api.js";
 import { ProjectCreds } from "../types/index.js";
-import { getSessionScope, runInProject } from "../utils/credentials.js";
+import { getSessionScope, hidesPersonalData, runInProject } from "../utils/credentials.js";
 import { sessionRoute } from "../utils/kaiSession.js";
+import { hidePersonalFields } from "../utils/personalDataFields.js";
 import { slimTicket } from "../utils/projections.js";
 import { stripShareTokens } from "../utils/shareTokenRedaction.js";
 
@@ -81,7 +82,8 @@ const inProject = <T>(project: ProjectCreds | undefined, fn: () => Promise<T>): 
 
 const summaryOf = (ticket: Record<string, any>): string => {
   const slim = stripShareTokens(slimTicket(ticket)) as Record<string, unknown>;
-  return JSON.stringify(slim, null, 2);
+  // A connection that hides personal data gets the ticket as its tools would give it (utils/personalDataMode.ts).
+  return JSON.stringify(hidesPersonalData() ? hidePersonalFields(slim) : slim, null, 2);
 };
 
 const workflowText = async (ref: string, kind: string): Promise<string> => {

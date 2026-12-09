@@ -1,0 +1,12 @@
+# Paths, one regular expression per line, whose pull requests Claude never approves.
+# Added to the built-in list in verdict.sh. Here: what AGENTS.md says needs a person: dependencies
+# and the Node version, the committed environment, authentication, and the code that keeps
+# credentials and customers apart.
+^package\.json$
+^package-lock\.json$
+^\.env$
+^src/auth/
+^src/utils/credentials\.ts$
+^src/utils/sessionScope\.ts$
+^src/utils/shareTokenRedaction\.ts$
+^src/utils/telemetryRedaction\.ts$

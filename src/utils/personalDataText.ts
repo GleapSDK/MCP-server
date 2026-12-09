@@ -113,7 +113,7 @@ export type KnownPeople = {
 // this module's placeholders. Alone they stay; a whole name made of them is still replaced as a phrase.
 const NOT_A_NAME = new Set([
   "user", "users", "guest", "anonymous", "visitor", "unknown", "customer", "client", "contact", "test", "tester", "testing",
-  "demo", "admin", "administrator", "support", "team", "system", "agent", "bot", "kai", "null", "undefined", "none",
+  "demo", "admin", "administrator", "support", "team", "system", "agent", "bot", "kai", "gleap", "null", "undefined", "none",
   "billing", "accounts", "accounting", "payable", "sales", "info", "office", "service", "services", "help", "helpdesk",
   "noreply", "reply", "mail", "hello", "marketing", "finance", "invoice", "invoices", "order", "orders", "shop", "store",
   "name", "email", "phone", "card", "hidden",
@@ -148,6 +148,14 @@ const MIN_NUMERIC_USER_ID = 6;
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const HAS_LETTER = /\p{L}/u;
 const NO_SPACES_SCRIPT = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+$/u;
+// "Sara", "Anne-Marie", "O'Neil": letters only. A token with a digit, dot or underscore is a handle ("gleap_devs",
+// "dom99"); one with a dash cannot be told from "Anne-Marie" and counts as a name.
+const PLAIN_WORD = /^[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*$/u;
+// What a name's tokens are split at: spaces and every sign a name or a handle is not written with ("Smith,John").
+const BETWEEN_TOKENS = /[^\p{L}\p{M}\p{N}._'’-]+/u;
+const EDGE_PUNCTUATION = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
+const HAS_DIGIT = /\p{N}/u;
+const BETWEEN_NAME_WORDS = "[\\s._-]+";
 const NOT_PART_OF_A_WORD = "(?![\\p{L}\\p{M}\\p{N}])";
 const NOT_AFTER_A_WORD = "(?<![\\p{L}\\p{M}\\p{N}])";
 // "Sara Miller", "sara.miller" and "sara_miller" are one name; "…, Sara. Miller wrote" are two.
@@ -179,19 +187,45 @@ const namePartsOf = (words: string[]): string[] =>
 
 type Lookups = { anyCase: Set<string>; asWritten: Set<string>; phrases: string[]; anywhere: string[]; addressed: string[] };
 
+const addNamePart = (part: string, into: Lookups): void => {
+  const lower = part.toLowerCase();
+  if (NO_SPACES_SCRIPT.test(part)) {
+    if (part.length >= SHORT_PART) into.anywhere.push(part);
+  } else if (part.length <= SHORT_PART) into.addressed.push(part, capitalized(part));
+  else if (ALSO_A_WORD.has(lower)) into.asWritten.add(capitalized(lower));
+  else if (part.length >= ANY_CASE_FROM) into.anyCase.add(lower);
+  else into.asWritten.add(part).add(capitalized(lower)).add(part.toUpperCase());
+};
+
+/**
+ * A handle names its owner as a whole. One word ("dom99") is looked up like a
+ * name part. Of several words ("sara.miller", "dark_knight") the whole is a
+ * phrase, and the words count only capitalized, where they read as a name:
+ * "Sara" is replaced, "the dark mode" is not. With a digit in it
+ * ("dark_knight_99") nothing but the whole is a name.
+ */
+const addHandle = (handle: string, into: Lookups): void => {
+  if (!HAS_LETTER.test(handle)) return;
+  const words = handle.match(WORD) ?? [];
+  if (words.length === 1) return addNamePart(words[0], into);
+  into.phrases.push(words.join(BETWEEN_NAME_WORDS));
+  if (HAS_DIGIT.test(handle)) return;
+  for (const word of namePartsOf(words)) {
+    if (word.length <= SHORT_PART || NO_SPACES_SCRIPT.test(word)) addNamePart(word, into);
+    else into.asWritten.add(capitalized(word.toLowerCase()));
+  }
+};
+
 const addName = (name: string, into: Lookups): void => {
   const words = name.match(WORD) ?? [];
-  if (words.length > 1) into.phrases.push(words.join("[\\s._-]+"));
+  if (words.length > 1) into.phrases.push(words.join(BETWEEN_NAME_WORDS));
   if (words.every((word) => NO_SPACES_SCRIPT.test(word))) into.anywhere.push(words.join(""));
-  for (const part of namePartsOf(words)) {
-    const lower = part.toLowerCase();
-    if (NO_SPACES_SCRIPT.test(part)) {
-      if (part.length >= SHORT_PART) into.anywhere.push(part);
-    } else if (part.length <= SHORT_PART) into.addressed.push(part, capitalized(part));
-    else if (ALSO_A_WORD.has(lower)) into.asWritten.add(capitalized(lower));
-    else if (part.length >= ANY_CASE_FROM) into.anyCase.add(lower);
-    else into.asWritten.add(part).add(capitalized(lower)).add(part.toUpperCase());
+  const plain: string[] = [];
+  for (const token of name.split(BETWEEN_TOKENS).map((part) => part.replace(EDGE_PUNCTUATION, ""))) {
+    if (PLAIN_WORD.test(token)) plain.push(...(token.match(WORD) ?? []));
+    else if (token) addHandle(token, into);
   }
+  for (const part of namePartsOf(plain)) addNamePart(part, into);
 };
 
 /**
@@ -199,8 +233,9 @@ const addName = (name: string, into: Lookups): void => {
  * is found in any case ("Sara", "sara", "SARA"); a shorter one, or one that is
  * also an everyday word, only capitalized ("Wei", "Mark"); one of two letters
  * only where somebody is addressed ("Hi Ed,"). A whole name is found as a
- * phrase whatever its words are ("Test User", "Ed Miller", "sara_miller"). A
- * name that is an email address is left to the pattern scan.
+ * phrase whatever its words are ("Test User", "Ed Miller", "sara_miller"),
+ * and a handle ("gleap_devs", "dom99") as a whole, its words only capitalized.
+ * A name that is an email address is left to the pattern scan.
  */
 export const knownPeople = (contacts: Contacts): KnownPeople => {
   const found: Lookups = { anyCase: new Set(), asWritten: new Set(), phrases: [], anywhere: [], addressed: [] };

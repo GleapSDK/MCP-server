@@ -1,0 +1,4 @@
+# The checks that must pass before Claude merges a pull request, one name per line.
+# The base branch has to require every one of them, or nothing is merged automatically.
+checks
+quality

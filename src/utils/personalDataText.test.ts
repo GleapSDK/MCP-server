@@ -175,6 +175,49 @@ describe('a contact Gleap knows by name is replaced where a text names them', ()
       maskKnownPeople('Sorry about that, Sara. Ms Miller wrote as sara.miller; a miller grinds, the dark mode and the knight class stay', people),
       'Sorry about that, [name]. Ms [name] wrote as [name]; a miller grinds, the dark mode and the knight class stay',
     );
+    // In lower or upper case a word of a handle is a word, not a name.
+    assert.equal(maskKnownPeople('thanks, sara and SARA', people), 'thanks, sara and SARA');
+  });
+
+  test('a handle with a number: its letter-only words still count capitalized, the word with the number never alone', () => {
+    const people = knownPeople({ names: ['john_smith_92', 'sara.m92'], userIds: [] });
+    assert.equal(
+      maskKnownPeople('Hi John, Mr Smith wrote as john_smith_92 and Sara as sara.m92; john, the m92 and model 92 stay', people),
+      'Hi [name], Mr [name] wrote as [name] and [name] as [name]; john, the m92 and model 92 stay',
+    );
+  });
+
+  test('everyday and two-letter words of a handle are no names', () => {
+    const names = ['the_real_john_92', 'not_so_fast_7', 'i_am_sam_3', 'a.schmidt92', 'it_admin_01', 'ed_miller_5'];
+    const people = knownPeople({ names, userIds: [] });
+    assert.equal(
+      maskKnownPeople('The update is not so fast. Thanks so much, John. Sorry, I am late. Not now, Sam', people),
+      'The update is not so fast. Thanks so much, [name]. Sorry, I am late. Not now, [name]',
+    );
+    assert.equal(
+      maskKnownPeople('Thanks a lot, it works for a.schmidt92. Hi Ed, an ed tech tip', people),
+      'Thanks a lot, it works for [name]. Hi [name], an ed tech tip',
+    );
+  });
+
+  test('a word of a handle with a capital inside is found as it is written', () => {
+    const people = knownPeople({ names: ['McGregor_92'], userIds: [] });
+    assert.equal(maskKnownPeople('Hi McGregor, or Mcgregor; mcgregor stays', people), 'Hi [name], or [name]; mcgregor stays');
+  });
+
+  test('a particle inside a handle stays a particle next to a number', () => {
+    const people = knownPeople({ names: ['anna_von_92'], userIds: [] });
+    assert.equal(maskKnownPeople('Von Anfang an, Anna', people), 'Von Anfang an, [name]');
+  });
+
+  test('a handle with a number in a script without spaces is replaced only as a whole', () => {
+    const people = knownPeople({ names: ['用户_83921', '快乐_小猫_88', '游客 4821'], userIds: [] });
+    assert.equal(maskKnownPeople('用户无法登录, 游客 too, 快乐 and 用户_83921', people), '用户无法登录, 游客 too, 快乐 and [name]');
+  });
+
+  test('a real name glued to a number', () => {
+    const people = knownPeople({ names: ['Sara Miller-92'], userIds: [] });
+    assert.equal(maskKnownPeople('Miller and Sara wrote; a miller grinds', people), '[name] and [name] wrote; a miller grinds');
   });
 
   test('a number in a name is no name of its own', () => {

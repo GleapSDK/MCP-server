@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { maskPersonalText } from './personalDataText.js';
+import { knownPeople, maskKnownPeople, maskPersonalText } from './personalDataText.js';
 
 describe('personal data in free text is replaced by a placeholder', () => {
   const masked: Array<[string, string, string]> = [
@@ -79,4 +79,107 @@ test('a long run without personal data is scanned in linear time', () => {
   const started = performance.now();
   maskPersonalText(`${'a'.repeat(200_000)} ${'1'.repeat(200_000)} ${'a.b-'.repeat(50_000)}`);
   assert.ok(performance.now() - started < 1_000, 'the scan took over a second');
+});
+
+describe('a contact Gleap knows by name is replaced where a text names them', () => {
+  const sara = knownPeople({ names: ['Sara Miller'], userIds: ['player-8812'] });
+  const masked: Array<[string, string, string]> = [
+    ['the first name in a reply', "I'm sorry your order hasn't arrived, Sara. I've passed this on.", "I'm sorry your order hasn't arrived, [name]. I've passed this on."],
+    ['the full name', 'Customer Sara Miller reports a crash', 'Customer [name] reports a crash'],
+    ['the last name alone', 'Ms Miller called again', 'Ms [name] called again'],
+    ['a possessive', "Sara's account is locked", "[name]'s account is locked"],
+    ['another letter case', 'thanks, sara. Regards, SARA MILLER', 'thanks, [name]. Regards, [name]'],
+    ['a name in a link', 'http://localhost:4455/?case=K4&name=Sara&lang=de', 'http://localhost:4455/?case=K4&name=[name]&lang=de'],
+    ['a name joined by a dash, a dot or an underscore', '/users/sara-miller and sara_miller or sara.miller', '/users/[name] and [name] or [name]'],
+    ["the customer's own user id", 'lookup for player-8812 failed', 'lookup for [user id] failed'],
+    ['the user id next to a label or in a path', 'user:player-8812 at /u/player-8812.json', 'user:[user id] at /u/[user id].json'],
+  ];
+  for (const [name, input, expected] of masked) {
+    test(name, () => assert.equal(maskKnownPeople(input, sara), expected));
+  }
+
+  const kept: Array<[string, string]> = [
+    ['a longer word that starts with the name', 'Sarah and the Millers are other people'],
+    ['the name inside another word', 'the windmiller and Saraband'],
+    ['a text without the name', 'The game freezes on level 3.'],
+    ['another user id', 'lookup for player-8813 and player-88120 failed'],
+  ];
+  for (const [name, input] of kept) {
+    test(`stays: ${name}`, () => assert.equal(maskKnownPeople(input, sara), input));
+  }
+
+  test('a short name stored in lower case is found as stored and capitalized', () => {
+    assert.equal(maskKnownPeople('Hi Wei, hi wei', knownPeople({ names: ['wei'], userIds: [] })), 'Hi [name], hi [name]');
+  });
+
+  test('a name with letters outside ASCII keeps its word boundaries', () => {
+    const people = knownPeople({ names: ['Jörg Łukasz'], userIds: [] });
+    assert.equal(maskKnownPeople('Jörg schrieb, Łukasz auch, Jörgen nicht', people), '[name] schrieb, [name] auch, Jörgen nicht');
+  });
+
+  test('a name with combining marks is one word', () => {
+    assert.equal(maskKnownPeople('नमस्ते सारा जी', knownPeople({ names: ['सारा'], userIds: [] })), 'नमस्ते [name] जी');
+  });
+
+  test('a name in a script without spaces is found inside a run of text', () => {
+    const people = knownPeople({ names: ['王伟', '田中 太郎'], userIds: [] });
+    assert.equal(maskKnownPeople('王伟さん、田中様、田中太郎', people), '[name]さん、[name]様、[name]');
+  });
+
+  test('words that are no names are not taken from a contact called by one', () => {
+    const people = knownPeople({ names: ['Test User', 'Guest', 'Anna von Berg', 'Billing'], userIds: ['42', '1234'] });
+    assert.equal(
+      maskKnownPeople('Test the User flow as Guest: Test User and Anna, von Berg, Billing question 42 of 1234', people),
+      'Test the User flow as Guest: [name] and [name], von [name], Billing question 42 of 1234',
+    );
+  });
+
+  test('a name that is also an everyday word is replaced only when capitalized', () => {
+    const people = knownPeople({ names: ['mark page', 'Will May'], userIds: [] });
+    assert.equal(
+      maskKnownPeople('Mark wrote: mark it as done, I will, you may, see page 2. Will and Page agree.', people),
+      '[name] wrote: mark it as done, I will, you may, see page 2. [name] and [name] agree.',
+    );
+  });
+
+  test('a particle that is the first or the last word of a name is a name', () => {
+    assert.equal(maskKnownPeople('Sorry about that, Ben.', knownPeople({ names: ['Ben Miller'], userIds: [] })), 'Sorry about that, [name].');
+    assert.equal(maskKnownPeople('Van wrote', knownPeople({ names: ['Van Nguyen'], userIds: [] })), '[name] wrote');
+    assert.equal(maskKnownPeople('Frau Das schrieb, das ist gut', knownPeople({ names: ['Anita Das'], userIds: [] })), 'Frau [name] schrieb, das ist gut');
+  });
+
+  test('a name of two letters is replaced where somebody is addressed, and in the whole name', () => {
+    const people = knownPeople({ names: ['Ed Miller', 'Li'], userIds: [] });
+    assert.equal(
+      maskKnownPeople('Hi Ed, thanks. Sorry about that, Ed. Ed Miller wrote. Education and Ed Sheeran. Dear Li, the Li ion cell', people),
+      'Hi [name], thanks. Sorry about that, [name]. [name] wrote. Education and Ed Sheeran. Dear [name], the Li ion cell',
+    );
+  });
+
+  test('a user id with other characters is found as it is', () => {
+    assert.equal(maskKnownPeople('id auth0|65f1c2 failed', knownPeople({ names: [], userIds: ['auth0|65f1c2'] })), 'id [user id] failed');
+  });
+
+  test('a user id that is an everyday word is no user id', () => {
+    const people = knownPeople({ names: [], userIds: ['guest', 'undefined', 'null', 'admin', 'test', 'user', 'demo'] });
+    const text = 'Cannot read properties of undefined (reading user): guest or admin, null in test and demo';
+    assert.equal(maskKnownPeople(text, people), text);
+  });
+
+  test('an email address or an empty value as a name names nobody', () => {
+    const people = knownPeople({ names: ['dom@studio.test', '', '  ', 'x'], userIds: ['', 'dom@studio.test'] });
+    assert.equal(maskKnownPeople('dom@studio.test wrote x', people), 'dom@studio.test wrote x');
+  });
+
+  test('no known people: the same string, whatever it holds', () => {
+    assert.equal(maskKnownPeople('Sara wrote', knownPeople({ names: [], userIds: [] })), 'Sara wrote');
+  });
+
+  test('many contacts with long names are still scanned fast', () => {
+    const names = Array.from({ length: 2_000 }, (_, i) => `Person${i} Family${i}`);
+    const people = knownPeople({ names, userIds: names.map((_, i) => `player-${i}`) });
+    const started = performance.now();
+    maskKnownPeople(`${'Person '.repeat(50_000)} Person7 Family1999`, people);
+    assert.ok(performance.now() - started < 1_500, 'the scan took over 1.5 seconds');
+  });
 });

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { peopleEverywhere } from './personalDataFields.js';
 import { hidePersonalDataInResult, hideSessionMessagesInResult } from './personalDataMode.js';
 
 const CONTACT_ID = '6acd609dbadbf99395c76a7f';
@@ -50,5 +51,26 @@ describe("the result of a tool on the team's own content", () => {
     const expected = { ...article(), newCustomerMessages: [{ text: 'It is [email]' }], data: { newCustomerMessages: ['[email] again'] } };
     const out = hideSessionMessagesInResult({ content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body });
     assert.deepEqual(out, { content: [{ type: 'text', text: JSON.stringify(expected) }], structuredContent: expected });
+  });
+});
+
+describe('names the API named during the call', () => {
+  test('are replaced in a result that itself carries no contact', () => {
+    const body = { results: [{ id: 'm1', text: 'Sorry about that, Wei.' }] };
+    const result = { content: [{ type: 'text', text: JSON.stringify(body) }, { type: 'text', text: 'Sent to Wei.' }], structuredContent: body };
+    const expected = { results: [{ id: 'm1', text: 'Sorry about that, [name].' }] };
+    assert.deepEqual(hidePersonalDataInResult(result, peopleEverywhere({ names: ['Wei'], userIds: [] })), {
+      content: [{ type: 'text', text: JSON.stringify(expected) }, { type: 'text', text: 'Sent to [name].' }],
+      structuredContent: expected,
+    });
+  });
+
+  test('and so are the ones the result names itself, in its prose as well', () => {
+    const body = { title: 'Crash', session: { id: CONTACT_ID, name: 'Dom Player', email: 'dom@studio.test', gleapId: 'a'.repeat(32) } };
+    const result = { content: [{ type: 'text', text: JSON.stringify(body) }, { type: 'text', text: 'Ticket of Dom.' }], structuredContent: body };
+    assert.deepEqual(hidePersonalDataInResult(result), {
+      content: [{ type: 'text', text: JSON.stringify({ title: 'Crash', session: { id: CONTACT_ID } }) }, { type: 'text', text: 'Ticket of [name].' }],
+      structuredContent: { title: 'Crash', session: { id: CONTACT_ID } },
+    });
   });
 });

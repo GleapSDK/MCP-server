@@ -451,6 +451,141 @@ describe('a connection that hides personal data', () => {
     assert.equal(personal(JSON.stringify(ticket.result)), false, ticket.text);
   });
 
+  // Gleap's own texts name the customer: Kai's replies ("…, Dom."), its findings, the AI summary.
+  describe("the contact's name in texts", () => {
+    const named = () => ({
+      ...ticket(),
+      aiSummary: 'Dom Player says the game crashes on level 3.',
+      kaiSupportFinding: { description: 'Customer Dom reports a crash since the update.' },
+    });
+    const messages = () => ({
+      results: [
+        { id: 'm1', type: 'TEXT', session: CONTACT_ID, comment: 'The game crashes on level 3.' },
+        { id: 'm2', type: 'TEXT', bot: true, comment: "I'm sorry about the crash, Dom. I've passed this to a teammate." },
+      ],
+    });
+    const answerWithNames = () =>
+      gleapApi.answerWith((request) => {
+        if (request.url.endsWith('/messages')) return { status: 200, data: messages() };
+        if (request.url.endsWith('/tickets')) return { status: 200, data: { tickets: [named()] } };
+        if (request.url.includes('/tickets/')) return { status: 200, data: named() };
+        if (request.url.endsWith('/projects/ticket-types')) return { status: 200, data: { ticketTypes: [] } };
+        return { status: 200, data: {} };
+      });
+    const ticketReads = () => gleapApi.requests.filter((request) => request.method === 'GET' && request.url.endsWith(`/tickets/${TICKET_ID}`));
+
+    test('a ticket: its summary and Kai\'s finding lose the name', async () => {
+      answerWithNames();
+      const client = await hiding();
+      const { result, text } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+      await client.close();
+      assert.equal(/\bDom\b|Player/.test(JSON.stringify(result)), false, text);
+      assert.equal(result.structuredContent?.aiSummary, '[name] says the game crashes on level 3.');
+      assert.equal(ticketReads().length, 1, 'the name came with the ticket: no second read');
+    });
+
+    test('a ticket list: the summaries lose the names of their contacts', async () => {
+      answerWithNames();
+      const client = await hiding();
+      const { result, text } = await callText(client, 'find_tickets', { limit: 5 });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /\[name\] says the game crashes/);
+      assert.equal(/\bDom\b|Player/.test(JSON.stringify(result)), false, text);
+    });
+
+    test('the messages of a ticket: Kai\'s reply loses the name, which one more ticket read tells', async () => {
+      answerWithNames();
+      const client = await hiding();
+      const { result, text } = await callText(client, 'get_ticket_messages', { ticketId: TICKET_ID });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /sorry about the crash, \[name\]\./);
+      assert.equal(/\bDom\b/.test(JSON.stringify(result)), false, text);
+      assert.equal(ticketReads().length, 1, 'one read of the ticket for the name');
+    });
+
+    test('a ticket list: a name is replaced in its own ticket, not in the others', async () => {
+      const OTHER_TICKET = '6acd60b0e0cc20ae1f21ea11';
+      gleapApi.answerWith((request) => {
+        if (request.url.endsWith('/tickets')) {
+          return {
+            status: 200,
+            data: {
+              tickets: [
+                { ...ticket(), aiSummary: 'Dom asks about the Harper update.' },
+                { ...ticket(), id: OTHER_TICKET, bugId: 143791, aiSummary: 'Harper cannot log in; Dom from support helped.', session: { _id: 's2', name: 'Harper Lane', lang: 'en' } },
+              ],
+            },
+          };
+        }
+        return { status: 200, data: { ticketTypes: [] } };
+      });
+      const client = await hiding();
+      const { result, text } = await callText(client, 'find_tickets', { limit: 5 });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /\[name\] asks about the Harper update\./);
+      assert.match(text, /\[name\] cannot log in; Dom from support helped\./);
+    });
+
+    test('a ticket whose contact has no name is read once, not twice', async () => {
+      gleapApi.answerWith((request) => {
+        if (request.url.includes('/tickets/')) return { status: 200, data: { ...ticket(), session: { _id: CONTACT_ID, name: '', lang: 'en' } } };
+        return { status: 200, data: { ticketTypes: [] } };
+      });
+      const client = await hiding();
+      const { result, text } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.equal(ticketReads().length, 1);
+    });
+
+    test('the read for the name is one quick attempt: a failing API does not hold the result back', async () => {
+      gleapApi.answerWith((request) => {
+        if (request.url.endsWith('/messages')) return { status: 200, data: messages() };
+        if (request.url.includes('/tickets/')) return { status: 503, data: { message: 'busy' } };
+        return { status: 200, data: {} };
+      });
+      const client = await hiding();
+      const started = Date.now();
+      const { result, text } = await callText(client, 'get_ticket_messages', { ticketId: TICKET_ID });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /The game crashes on level 3\./);
+      assert.equal(ticketReads().length, 1, 'no retry of the read for the name');
+      assert.ok(Date.now() - started < 1_500, 'the result waited for retries');
+    });
+
+    test('new customer messages of a coding session lose the name of the ticket\'s contact too', async () => {
+      gleapApi.answerWith((request) => {
+        if (request.url.includes('/tickets/') && request.method === 'GET') return { status: 200, data: named() };
+        return { status: 200, data: { newCustomerMessages: [{ at: '2026-12-09T10:30:00.000Z', text: 'Thanks! Dom Player' }] } };
+      });
+      const client = await hiding({ 'x-gleap-session-id': '64f0c0ffee0000000000c0de' });
+      const { result, text } = await callText(client, 'send_message', { ticketId: TICKET_ID, text: 'We are on it.' });
+      await client.close();
+      assert.match(text, /New customer messages/);
+      assert.equal(/\bDom\b|Player/.test(JSON.stringify(result)), false, text);
+      assert.match(text, /Thanks! \[name\]/);
+    });
+
+    test('the server instructions name the new placeholders', async () => {
+      const client = await hiding();
+      assert.match(client.getInstructions() ?? '', /\[name\].*\[user id\]/s);
+      await client.close();
+    });
+
+    test('a connection that does not hide: the same texts as before, and no extra read', async () => {
+      answerWithNames();
+      const client = await connect({ authorization: `Bearer ${await tokenFor()}` });
+      const { text } = await callText(client, 'get_ticket_messages', { ticketId: TICKET_ID });
+      await client.close();
+      assert.match(text, /sorry about the crash, Dom\./);
+      assert.equal(ticketReads().length, 0);
+    });
+  });
+
   test('every tool has a class, so a new tool cannot leak by being forgotten', async () => {
     const client = await connect(apiKeyHeaders());
     const names = (await client.listTools()).tools.map((tool) => tool.name);

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { HIDDEN, hidePersonalFields } from './personalDataFields.js';
+import { HIDDEN, everyoneIn, hidePersonalFields, peopleEverywhere, peopleIn } from './personalDataFields.js';
 
 const CONTACT_ID = '6acd609dbadbf99395c76a7f';
 const TICKET_ID = '6acd60b0e0cc20ae1f21ea10';
@@ -186,5 +186,84 @@ describe('everything else is scanned as text', () => {
     const copy = structuredClone(input);
     hidePersonalFields(input);
     assert.deepEqual(input, copy);
+  });
+});
+
+describe("the contact's name is replaced in the texts of the same answer", () => {
+  const ticket = () => ({
+    id: TICKET_ID,
+    bugId: 53,
+    title: 'Order missing',
+    aiSummary: 'Dom Player says the order has not arrived.',
+    session: contact(),
+    kaiSupportFinding: { description: 'Customer Dom reports that since the update the order page is empty.' },
+    metaData: { currentUrl: 'https://shop.test/?case=K4&name=Dom&lang=de' },
+    processingUser: { id: '64f0c0ffee0000000000c0de', firstName: 'Anna', lastName: 'Agent', email: 'anna@gleap.test' },
+    company: { _id: 'c1', name: 'Player Studios' },
+  });
+
+  test('peopleIn finds the contacts of an answer, not teammates or companies', () => {
+    assert.deepEqual(everyoneIn(peopleIn(ticket())), { names: ['Dom Player'], userIds: ['player-8812'] });
+    assert.deepEqual(everyoneIn(peopleIn({ sessions: [contact(), { name: 'Wei' }], results: [{ contact: { name: 'Sara', userId: 'e2e-K4' } }] })), {
+      names: ['Dom Player', 'Wei', 'Sara'],
+      userIds: ['player-8812', 'e2e-K4'],
+    });
+    assert.deepEqual(everyoneIn(peopleIn({ title: 'x', count: 3 })), { names: [], userIds: [] });
+  });
+
+  test('peopleIn counts a contact without a name: who it is has been seen', () => {
+    assert.equal(peopleIn({ id: TICKET_ID, session: { _id: CONTACT_ID, name: '', email: null } }).seen, 1);
+    assert.equal(peopleIn({ id: TICKET_ID, session: CONTACT_ID }).seen, 0);
+  });
+
+  test('a ticket: summary, finding and page link lose the name, the teammate keeps theirs', () => {
+    const out = hidePersonalFields(ticket());
+    assert.deepEqual(out, {
+      id: TICKET_ID,
+      bugId: 53,
+      title: 'Order missing',
+      aiSummary: '[name] says the order has not arrived.',
+      session: { id: CONTACT_ID, lang: 'de' },
+      kaiSupportFinding: { description: 'Customer [name] reports that since the update the order page is empty.' },
+      metaData: { currentUrl: 'https://shop.test/?case=K4&name=[name]&lang=de' },
+      processingUser: { id: '64f0c0ffee0000000000c0de', firstName: 'Anna', lastName: 'Agent', email: HIDDEN },
+      company: { id: 'c1' },
+    });
+  });
+
+  test("a list: a contact's name is replaced in its own ticket only", () => {
+    const OTHER = '6acd60b0e0cc20ae1f21ea11';
+    const list = {
+      results: [
+        { id: TICKET_ID, aiSummary: 'Harper asks how to export. Sara is in copy.', session: { _id: 's1', name: 'Harper Lane' } },
+        { id: OTHER, aiSummary: 'Sara cannot log in; Harper from support helped.', session: { _id: 's2', name: 'Sara Miller' } },
+      ],
+    };
+    assert.deepEqual(hidePersonalFields(list), {
+      results: [
+        { id: TICKET_ID, aiSummary: '[name] asks how to export. Sara is in copy.', session: { id: 's1' } },
+        { id: OTHER, aiSummary: '[name] cannot log in; Harper from support helped.', session: { id: 's2' } },
+      ],
+    });
+  });
+
+  test("contacts the caller knows: by record for a projected list, everywhere for one conversation", () => {
+    const OTHER = '6acd60b0e0cc20ae1f21ea11';
+    const raw = { tickets: [{ _id: TICKET_ID, session: { name: 'Harper Lane' } }, { _id: OTHER, session: { name: 'Sara Miller' } }] };
+    const slim = { results: [{ id: TICKET_ID, aiSummary: 'Harper and Sara' }, { id: OTHER, aiSummary: 'Harper and Sara' }] };
+    assert.deepEqual(hidePersonalFields(slim, peopleIn(raw)), {
+      results: [{ id: TICKET_ID, aiSummary: '[name] and Sara' }, { id: OTHER, aiSummary: 'Harper and [name]' }],
+    });
+
+    const messages = { results: [{ id: 'm1', sender: CONTACT_ID, text: "Sorry about that, Wei. I've passed this to a teammate." }] };
+    assert.deepEqual(hidePersonalFields(messages), messages);
+    assert.deepEqual(hidePersonalFields(messages, peopleEverywhere({ names: ['Wei'], userIds: [] })), {
+      results: [{ id: 'm1', sender: CONTACT_ID, text: "Sorry about that, [name]. I've passed this to a teammate." }],
+    });
+  });
+
+  test('ids and values Gleap sets itself keep their value even when they hold the name', () => {
+    const value = { id: 'harper', ticketId: TICKET_ID, tags: ['Harper', 'vip'], status: 'HARPER', statusLabel: 'Harper', type: 'harper', text: 'Harper wrote' };
+    assert.deepEqual(hidePersonalFields(value, peopleEverywhere({ names: ['Harper'], userIds: [] })), { ...value, text: '[name] wrote' });
   });
 });

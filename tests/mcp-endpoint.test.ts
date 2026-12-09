@@ -43,6 +43,9 @@ process.env.GLEAP_AUTH_ISSUER = ISSUER;
 process.env.GLEAP_JWKS_URI = `${ISSUER}/.well-known/jwks.json`;
 process.env.MCP_SERVER_URL = RESOURCE;
 process.env.MCP_JSON_BODY_LIMIT = '64kb';
+// What one of Gleap's own services proves itself to the API with (the Server's INTERNAL_PROXY_SECRET).
+const PROXY_SECRET = 'endpoint-test-proxy-secret-0123456789abcdef';
+process.env.INTERNAL_PROXY_SECRET = PROXY_SECRET;
 const app = await startApp();
 const { isClassifiedTool } = await import('../src/utils/personalDataTools.js');
 
@@ -395,6 +398,57 @@ describe('a connection that hides personal data', () => {
     await client.close();
     assert.equal(listed.includes('get_contact'), false, 'a project without a key does not bring the refused tools back');
     assert.ok(listed.includes('get_ticket'));
+  });
+
+  // The API does not mask, so Gleap marks the key of a hiding connection and accepts it only with this secret.
+  const secretsSent = () => gleapApi.requests.map((request) => request.headers['x-gleap-proxy-secret']);
+  const markedKey = () =>
+    new SignJWT({ id: 'delegate-1', projectId: 'oauth-project', userType: 'service_account', hidePersonalData: true })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setExpirationTime('5m')
+      .sign(new TextEncoder().encode('a-secret-only-the-gleap-api-knows'));
+
+  test('its calls to Gleap prove they come from this server; other connections never send the secret', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    await callText(client, 'get_teams');
+    await client.close();
+    assert.ok(gleapApi.requests.length >= 2);
+    assert.deepEqual([...new Set(secretsSent())], [PROXY_SECRET]);
+
+    for (const headers of [{ authorization: `Bearer ${await tokenFor()}` }, apiKeyHeaders()]) {
+      gleapApi.reset();
+      answerLikeGleap();
+      const open = await connect(headers);
+      await callText(open, 'get_ticket', { ticketId: TICKET_ID });
+      await open.close();
+      assert.ok(gleapApi.requests.length >= 1);
+      assert.deepEqual([...new Set(secretsSent())], [undefined]);
+    }
+  });
+
+  test('a key that carries the mark hides, also when it comes in by header', async () => {
+    answerLikeGleap();
+    const key = await markedKey();
+    const client = await connect({ 'x-gleap-api-key': key, 'x-gleap-project-id': 'oauth-project' });
+    const ticket = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    const contact = await callText(client, 'get_contact', { contactId: CONTACT_ID });
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    await client.close();
+    assert.equal(personal(JSON.stringify(ticket.result)), false, ticket.text);
+    assert.equal(contact.result.isError, true);
+    assert.equal(listed.includes('get_contact'), false);
+    assert.deepEqual([...new Set(secretsSent())], [PROXY_SECRET]);
+    assert.equal(gleapApi.requests[0].headers.authorization, `Bearer ${key}`);
+  });
+
+  test('a token whose key carries the mark hides, also without the claim at its top', async () => {
+    answerLikeGleap();
+    const client = await connect({ authorization: `Bearer ${await tokenFor({ claims: { api_key: await markedKey() } })}` });
+    const ticket = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    await client.close();
+    assert.equal(personal(JSON.stringify(ticket.result)), false, ticket.text);
   });
 
   test('every tool has a class, so a new tool cannot leak by being forgotten', async () => {

@@ -117,9 +117,16 @@ const NOT_A_NAME = new Set([
   "billing", "accounts", "accounting", "payable", "sales", "info", "office", "service", "services", "help", "helpdesk",
   "noreply", "reply", "mail", "hello", "marketing", "finance", "invoice", "invoices", "order", "orders", "shop", "store",
   "name", "email", "phone", "card", "hidden",
+  "用户", "用戶", "游客", "遊客", "访客", "訪客", "客户", "客戶", "匿名", "ユーザー", "ゲスト", "사용자", "손님", "고객",
 ]);
 // Between two other words of a name these are particles ("Anna von Berg"); first or last they are a name ("Van Nguyen").
 const PARTICLES = new Set(["von", "van", "der", "den", "des", "del", "dos", "das", "de", "la", "le", "da", "di", "bin", "ben", "al", "el"]);
+// Words of every other sentence. As a word of a handle ("the_real_john") they are no name at all.
+const EVERYDAY_WORDS = new Set([
+  "das", "der", "den", "dem", "des", "van", "von", "the", "and", "for", "are", "was", "not", "but", "you", "all", "can",
+  "her", "his", "one", "our", "out", "get", "has", "him", "how", "man", "new", "now", "old", "see", "two", "way", "who",
+  "boy", "did", "its", "let", "put", "say", "she", "too", "use", "main", "data", "link", "list", "form", "note", "open",
+]);
 // Names that are also everyday words. Replaced only when capitalized: "Mark wrote", not "mark as done" or "I will".
 const ALSO_A_WORD = new Set([
   "will", "mark", "may", "april", "june", "august", "rose", "grace", "hope", "faith", "joy", "bill", "art", "max", "rich",
@@ -129,9 +136,7 @@ const ALSO_A_WORD = new Set([
   "hand", "hart", "head", "key", "law", "love", "moon", "north", "west", "east", "south", "park", "rice", "small", "snow",
   "strong", "swift", "wise", "worth", "bell", "bird", "bush", "cross", "drew", "ford", "glass", "gold", "hunt", "jean",
   "major", "post", "power", "read", "rich", "short", "storm", "sharp", "savage", "weeks", "winter", "more", "little",
-  "das", "der", "den", "dem", "des", "van", "von", "the", "and", "for", "are", "was", "not", "but", "you", "all", "can",
-  "her", "his", "one", "our", "out", "get", "has", "him", "how", "man", "new", "now", "old", "see", "two", "way", "who",
-  "boy", "did", "its", "let", "put", "say", "she", "too", "use", "main", "data", "link", "list", "form", "note", "open",
+  ...EVERYDAY_WORDS,
 ]);
 const GREETINGS = "Hi|Hello|Hey|Dear|Hallo|Hola|Bonjour|Ciao|Thanks|Thank you|Danke|Sorry|Mr|Mrs|Ms|Herr|Frau";
 
@@ -198,21 +203,37 @@ const addNamePart = (part: string, into: Lookups): void => {
 };
 
 /**
+ * A word of a handle where it reads as a name: capitalized, and as it is
+ * written ("McGregor"). Two letters only where somebody is addressed ("Hi
+ * Ed,"). One letter, an everyday word or a word with a digit ("m92") never.
+ */
+const addHandleWord = (word: string, into: Lookups): void => {
+  const lower = word.toLowerCase();
+  if (HAS_DIGIT.test(word) || word.length < SHORT_PART || EVERYDAY_WORDS.has(lower)) return;
+  if (word.length === SHORT_PART) {
+    into.addressed.push(capitalized(lower));
+    return;
+  }
+  into.asWritten.add(capitalized(lower));
+  if (word !== lower && word !== word.toUpperCase()) into.asWritten.add(word);
+};
+
+/**
  * A handle names its owner as a whole. One word ("dom99") is looked up like a
- * name part. Of several words ("sara.miller", "dark_knight") the whole is a
- * phrase, and the words count only capitalized, where they read as a name:
- * "Sara" is replaced, "the dark mode" is not. With a digit in it
- * ("dark_knight_99") nothing but the whole is a name.
+ * name part. Of several words ("sara.miller", "john_smith_92") the whole is a
+ * phrase, and the words count only where they read as a name: "Sara" is
+ * replaced, "the dark mode" is not. A script without spaces has no capital
+ * letter to tell by, so next to a number its words are no names alone.
  */
 const addHandle = (handle: string, into: Lookups): void => {
   if (!HAS_LETTER.test(handle)) return;
   const words = handle.match(WORD) ?? [];
   if (words.length === 1) return addNamePart(words[0], into);
   into.phrases.push(words.join(BETWEEN_NAME_WORDS));
-  if (HAS_DIGIT.test(handle)) return;
+  const numbered = HAS_DIGIT.test(handle);
   for (const word of namePartsOf(words)) {
-    if (word.length <= SHORT_PART || NO_SPACES_SCRIPT.test(word)) addNamePart(word, into);
-    else into.asWritten.add(capitalized(word.toLowerCase()));
+    if (!NO_SPACES_SCRIPT.test(word)) addHandleWord(word, into);
+    else if (!numbered) addNamePart(word, into);
   }
 };
 

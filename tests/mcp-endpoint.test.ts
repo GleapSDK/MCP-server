@@ -11,6 +11,7 @@ import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { exportJWK, generateKeyPair, type KeyLike, SignJWT } from 'jose';
 
 import { gleapApi, startApp } from './support/app.js';
+import { sampleArgs, type JsonSchema } from './support/sampleArgs.js';
 
 const RESOURCE = 'https://mcp.gleap.test/mcp';
 const RESOURCE_METADATA = 'https://mcp.gleap.test/.well-known/oauth-protected-resource/mcp';
@@ -43,6 +44,7 @@ process.env.GLEAP_JWKS_URI = `${ISSUER}/.well-known/jwks.json`;
 process.env.MCP_SERVER_URL = RESOURCE;
 process.env.MCP_JSON_BODY_LIMIT = '64kb';
 const app = await startApp();
+const { isClassifiedTool } = await import('../src/utils/personalDataTools.js');
 
 after(async () => {
   await app.close();
@@ -244,5 +246,162 @@ describe('OAuth bearer tokens', () => {
     const { text } = await callText(chatGpt, hidden);
     assert.doesNotMatch(text, /not found|unknown tool/i);
     await chatGpt.close();
+  });
+});
+
+describe('a connection that hides personal data', () => {
+  const TICKET_ID = '6acd60b0e0cc20ae1f21ea10';
+  const CONTACT_ID = '6acd609dbadbf99395c76a7f';
+  const EMAIL = 'dom@studio.test';
+  const PHONE = '+43 660 1234567';
+  const NAME = 'Dom Player';
+  const ticket = () => ({
+    id: TICKET_ID,
+    bugId: 143790,
+    type: 'BUG',
+    title: 'Crash on level 3',
+    status: 'OPEN',
+    description: `The game crashes. Reach me at ${EMAIL} or ${PHONE}.`,
+    formData: { reportedBy: EMAIL, description: 'Crash on level 3' },
+    customData: { playerId: 'player-8812' },
+    session: { _id: CONTACT_ID, id: CONTACT_ID, name: NAME, email: EMAIL, userId: 'player-8812', lang: 'de', gleapId: 'a'.repeat(32) },
+  });
+  const answerLikeGleap = () =>
+    gleapApi.answerWith((request) => {
+      if (request.url.includes('/tickets/')) return { status: 200, data: ticket() };
+      if (request.url.endsWith('/projects/ticket-types')) return { status: 200, data: { ticketTypes: [] } };
+      if (request.url.includes('/knowledge') || request.url.includes('/search')) {
+        return { status: 200, data: { results: [{ title: 'Contact us', content: 'Write to support@studio.test' }] } };
+      }
+      return { status: 200, data: {} };
+    });
+  const hiding = async (headers: Record<string, string> = {}) =>
+    connect({ authorization: `Bearer ${await tokenFor({ claims: { hide_personal_data: true } })}`, ...headers });
+  const personal = (text: string) => text.includes(EMAIL) || text.includes(PHONE) || text.includes(NAME) || text.includes('player-8812');
+
+  test('a ticket leaves with the contact as an id and without email, phone number, name or user id', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    const { result, text } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    await client.close();
+    assert.notEqual(result.isError, true);
+    assert.equal(personal(JSON.stringify(result)), false, text);
+    assert.deepEqual(result.structuredContent?.session, { id: CONTACT_ID, lang: 'de' });
+    assert.equal(result.structuredContent?.bugId, 143790);
+    assert.equal(result.structuredContent?.title, 'Crash on level 3');
+    assert.equal(result.structuredContent?.description, 'The game crashes. Reach me at [email] or [phone].');
+  });
+
+  test('a tool that exists to show people is refused before it calls Gleap', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    for (const [name, args] of [
+      ['get_contact', { contactId: CONTACT_ID }],
+      ['search_contacts', { searchTerm: 'dom' }],
+      ['get_ticket_screenshot', { ticketId: TICKET_ID }],
+    ] as const) {
+      const { result, text } = await callText(client, name, args);
+      assert.equal(result.isError, true, name);
+      assert.match(text, /personal data is hidden/i, name);
+    }
+    await client.close();
+    assert.deepEqual(gleapApi.requests, []);
+  });
+
+  test('tools/list leaves those tools out and keeps the ticket tools', async () => {
+    const client = await hiding();
+    const listed = new Set((await client.listTools()).tools.map((tool) => tool.name));
+    await client.close();
+    for (const name of ['search_contacts', 'get_contact', 'get_companies', 'get_survey_responses', 'get_ticket_screenshot']) {
+      assert.equal(listed.has(name), false, `${name} is listed`);
+    }
+    for (const name of ['get_ticket', 'send_message', 'search_tickets', 'get_help_center_article']) {
+      assert.equal(listed.has(name), true, `${name} is not listed`);
+    }
+  });
+
+  test("the team's own content is not scanned: an article keeps its support address", async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    const { text } = await callText(client, 'search_knowledgebase', { query: 'contact' });
+    await client.close();
+    assert.match(text, /support@studio\.test/);
+  });
+
+  test('the server instructions tell the model that personal data is hidden', async () => {
+    const client = await hiding();
+    assert.match(client.getInstructions() ?? '', /personal data is hidden/i);
+    await client.close();
+    const open = await connect({ authorization: `Bearer ${await tokenFor()}` });
+    assert.doesNotMatch(open.getInstructions() ?? '', /personal data is hidden/i);
+    await open.close();
+  });
+
+  test('the ticket prompts carry the same masked ticket', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    const prompt = await client.getPrompt({ name: 'fix_ticket', arguments: { ticket: '#143790' } });
+    await client.close();
+    const text = JSON.stringify(prompt.messages);
+    assert.equal(personal(text), false, text);
+    assert.match(text, /Crash on level 3/);
+  });
+
+  test('new customer messages of a coding session are scanned on every tool', async () => {
+    gleapApi.answerWith(() => ({ status: 200, data: { newCustomerMessages: [{ at: '2026-12-09T10:30:00.000Z', text: `Any news? ${EMAIL}` }] } }));
+    const client = await hiding({ 'x-gleap-session-id': '64f0c0ffee0000000000c0de' });
+    const tool = (await client.listTools()).tools.find(({ name }) => name === 'create_snippet');
+    assert.ok(tool);
+    const { result, text } = await callText(client, 'create_snippet', sampleArgs(tool.inputSchema as JsonSchema, 'create_snippet'));
+    await client.close();
+    assert.match(text, /Any news\? \[email\]/);
+    assert.equal(JSON.stringify(result).includes(EMAIL), false, text);
+  });
+
+  test('without the claim, and with an API key, a ticket leaves as before', async () => {
+    for (const headers of [{ authorization: `Bearer ${await tokenFor()}` }, apiKeyHeaders()]) {
+      answerLikeGleap();
+      const client = await connect(headers);
+      const { result } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+      const contact = await callText(client, 'get_contact', { contactId: CONTACT_ID });
+      const listed = (await client.listTools()).tools.map((tool) => tool.name);
+      await client.close();
+      const { gleapId: _widgetCredential, ...contactAsBefore } = ticket().session;
+      assert.deepEqual(result.structuredContent?.session, contactAsBefore);
+      assert.match(String(result.structuredContent?.description), new RegExp(EMAIL));
+      assert.notEqual(contact.result.isError, true);
+      assert.ok(listed.includes('search_contacts'));
+    }
+  });
+
+  test('a grant with several projects hides personal data in every one of them', async () => {
+    answerLikeGleap();
+    const projects = [
+      { id: 'main-project', name: 'Main', api_key: API_KEY },
+      { id: 'other-project', name: 'Other', api_key: API_KEY },
+      { id: 'free-project', name: 'Free', error: 'plan' },
+    ];
+    const claims = { project_id: 'main-project', projects, hide_personal_data: true };
+    const client = await connect({ authorization: `Bearer ${await tokenFor({ claims })}` });
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    for (const projectId of ['main-project', 'other-project']) {
+      const hidden = await callText(client, 'get_ticket', { ticketId: TICKET_ID, projectId });
+      assert.equal(personal(JSON.stringify(hidden.result)), false, hidden.text);
+      assert.deepEqual(hidden.result.structuredContent?.session, { id: CONTACT_ID, lang: 'de' });
+      const contact = await callText(client, 'get_contact', { contactId: CONTACT_ID, projectId });
+      assert.equal(contact.result.isError, true);
+      assert.match(contact.text, /personal data is hidden/i);
+    }
+    await client.close();
+    assert.equal(listed.includes('get_contact'), false, 'a project without a key does not bring the refused tools back');
+    assert.ok(listed.includes('get_ticket'));
+  });
+
+  test('every tool has a class, so a new tool cannot leak by being forgotten', async () => {
+    const client = await connect(apiKeyHeaders());
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    await client.close();
+    const unclassified = names.filter((name) => !isClassifiedTool(name));
+    assert.deepEqual(unclassified, [], 'add each of these to one list in src/utils/personalDataTools.ts');
   });
 });

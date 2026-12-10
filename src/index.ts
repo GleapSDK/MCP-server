@@ -40,6 +40,7 @@ import { registerPipelineTools } from "./tools/pipeline.tool.js";
 import { registerSequenceTools } from "./tools/sequence.tool.js";
 import { registerProgressTools } from "./tools/progress.tool.js";
 import { registerSessionTools } from "./tools/session.tool.js";
+import { registerTaskQueueTools } from "./tools/taskQueue.tool.js";
 import { registerSkillTools } from "./tools/skill.tool.js";
 import { registerTicketPrompts } from "./prompts/ticket.prompts.js";
 import { linkToolsToKaiSessionView, registerKaiSessionView } from "./ui/kaiSessionView.js";
@@ -196,6 +197,7 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerImageTools(server);
     registerProgressTools(server);
     registerSessionTools(server);
+    registerTaskQueueTools(server);
     registerTicketToolTools(server);
     registerSkillTools(server);
     // The team's databases: Kai Code runs on a ticket only (utils/sessionScope.ts).

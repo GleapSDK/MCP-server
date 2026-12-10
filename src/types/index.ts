@@ -20,6 +20,14 @@ export type Creds = {
   projects?: ProjectCreds[];
   scopes?: string[];
   /**
+   * This connection hides personal data, in every project it covers: the
+   * `hide_personal_data` claim of a verified Bearer token, which Gleap sets
+   * when the person switched "Hide contact details" on while connecting, or
+   * the same mark inside the key itself (utils/credentials.ts). See
+   * utils/personalDataMode.ts.
+   */
+  hidePersonalData?: boolean;
+  /**
    * Customer-session scope (`x-gleap-scope-session`): set by trusted
    * server-side callers running a CUSTOMER-facing agent. When present, tool
    * access is restricted to that customer's own data (see

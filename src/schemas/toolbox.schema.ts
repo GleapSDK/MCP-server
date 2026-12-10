@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, "Use the 24-character Gleap id");
 
-export const BULK_TICKET_ACTIONS = ["tag", "close", "assign", "team", "priority", "snooze", "archive"] as const;
+export const BULK_TICKET_ACTIONS = ["tag", "untag", "close", "assign", "team", "priority", "snooze", "archive"] as const;
 
 export const BulkUpdateTicketsArgs = z.object({
   ticketIds: z
@@ -13,9 +13,9 @@ export const BulkUpdateTicketsArgs = z.object({
   action: z
     .enum(BULK_TICKET_ACTIONS)
     .describe(
-      "tag: add tags; close: close (runs each board's close workflows, e.g. the rating request); assign: to a teammate; team: to a team; priority: set a priority; snooze: hide for a while; archive.",
+      "tag: add tags; untag: take tags off (to fix a wrong tag, untag it, then tag the right one); close: close (runs each board's close workflows, e.g. the rating request); assign: to a teammate; team: to a team; priority: set a priority; snooze: hide for a while; archive.",
     ),
-  tags: z.array(z.string().min(1).max(100)).max(10).optional().describe("tag: the tags to add, stored exactly as given."),
+  tags: z.array(z.string().min(1).max(100)).max(10).optional().describe("tag: the tags to add, stored exactly as given. untag: the tags to take off, spelled exactly as the tickets have them."),
   userId: objectId.optional().describe("assign: the teammate's user id (get_users)."),
   teamId: objectId.optional().describe("team: the team id (get_teams)."),
   priority: z.string().min(1).max(60).optional().describe("priority: a priority key or title of the tickets' board (get_ticket_types)."),

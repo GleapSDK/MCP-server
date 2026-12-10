@@ -10,6 +10,7 @@ import cors from "cors";
 import "dotenv/config";
 import express from "express";
 import { createGleapOAuthProvider } from "./auth/gleapOAuthProvider.js";
+import { withRootResourceMetadata } from "./auth/rootResourceMetadata.js";
 import {
   CORS_ALLOWED_HEADERS,
   GLEAP_AUTH_ISSUER,
@@ -61,6 +62,7 @@ import { readCreds, runWithCreds } from "./utils/credentials.js";
 import type { Creds } from "./types/index.js";
 import { startLoopWatchdog, trackToolCall } from "./utils/loopWatchdog.js";
 import { applySessionScopePolicy } from "./utils/sessionScope.js";
+import { PERSONAL_DATA_INSTRUCTIONS, applyPersonalDataMode, unlistRefusedTools } from "./utils/personalDataMode.js";
 import {
   applyProjectSelection,
   projectInstructions,
@@ -95,12 +97,15 @@ const publicUrls = MCP_SERVER_URLS.map((url) => {
     url: serverUrl.href,
     host: serverUrl.host,
     resourceMetadataUrl,
-    metadataRouter: mcpAuthMetadataRouter({
-      oauthMetadata,
-      resourceServerUrl: serverUrl,
-      scopesSupported: GLEAP_SCOPES,
-      resourceName: "Gleap MCP Server",
-    }),
+    metadataRouter: withRootResourceMetadata(
+      mcpAuthMetadataRouter({
+        oauthMetadata,
+        resourceServerUrl: serverUrl,
+        scopesSupported: GLEAP_SCOPES,
+        resourceName: "Gleap MCP Server",
+      }),
+      resourceMetadataUrl,
+    ),
     bearerAuth: requireBearerAuth({ verifier: provider, resourceMetadataUrl }),
   };
 });
@@ -137,9 +142,11 @@ const buildServer = (creds: Creds | null): McpServer => {
   const server = new McpServer(
     { name: "gleap-mcp", version: "0.1.0" },
     {
-      instructions: projects
-        ? `${SERVER_INSTRUCTIONS}\n\n${projectInstructions(projects)}`
-        : SERVER_INSTRUCTIONS,
+      instructions: [
+        SERVER_INSTRUCTIONS,
+        ...(projects ? [projectInstructions(projects)] : []),
+        ...(creds?.hidePersonalData ? [PERSONAL_DATA_INSTRUCTIONS] : []),
+      ].join("\n\n"),
     },
   );
 
@@ -164,6 +171,11 @@ const buildServer = (creds: Creds | null): McpServer => {
     applyProjectSelection(server, projects);
     registerProjectTools(server, projects);
   }
+
+  // MUST come before every registrar: a connection that hides personal data
+  // refuses the tools that can show people and masks the results of the
+  // others (utils/personalDataMode.ts).
+  applyPersonalDataMode(server);
 
   // MUST come before every registrar: patches registerTool so requests
   // carrying a customer-session scope are policy-checked per tool.
@@ -213,6 +225,7 @@ const buildServer = (creds: Creds | null): McpServer => {
   // MUST come after every tool registrar: they wrap the tools/list handler.
   linkToolsToKaiSessionView(server);
   limitToolsForChatGpt(server, notForChatGpt);
+  if (creds?.hidePersonalData) unlistRefusedTools(server);
 
   return server;
 };
@@ -228,7 +241,8 @@ app.use(
     credentials: false,
     methods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowedHeaders: CORS_ALLOWED_HEADERS,
-    exposedHeaders: ["mcp-session-id"],
+    // www-authenticate: a client in a browser reads where to sign in from the 401.
+    exposedHeaders: ["mcp-session-id", "www-authenticate"],
     maxAge: 600,
   }),
 );

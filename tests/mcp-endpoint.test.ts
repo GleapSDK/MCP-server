@@ -11,6 +11,7 @@ import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { exportJWK, generateKeyPair, type KeyLike, SignJWT } from 'jose';
 
 import { gleapApi, startApp } from './support/app.js';
+import { sampleArgs, type JsonSchema } from './support/sampleArgs.js';
 
 const RESOURCE = 'https://mcp.gleap.test/mcp';
 const RESOURCE_METADATA = 'https://mcp.gleap.test/.well-known/oauth-protected-resource/mcp';
@@ -42,7 +43,11 @@ process.env.GLEAP_AUTH_ISSUER = ISSUER;
 process.env.GLEAP_JWKS_URI = `${ISSUER}/.well-known/jwks.json`;
 process.env.MCP_SERVER_URL = RESOURCE;
 process.env.MCP_JSON_BODY_LIMIT = '64kb';
+// What one of Gleap's own services proves itself to the API with (the Server's INTERNAL_PROXY_SECRET).
+const PROXY_SECRET = 'endpoint-test-proxy-secret-0123456789abcdef';
+process.env.INTERNAL_PROXY_SECRET = PROXY_SECRET;
 const app = await startApp();
+const { isClassifiedTool } = await import('../src/utils/personalDataTools.js');
 
 after(async () => {
   await app.close();
@@ -103,6 +108,21 @@ describe('HTTP', () => {
     const metadata = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource/mcp`)).json();
     assert.equal(metadata.resource, RESOURCE);
     assert.deepEqual(metadata.authorization_servers, [ISSUER]);
+  });
+
+  test('the protected resource metadata is also served at the host root, for clients that leave out the resource path', async () => {
+    const response = await fetch(`${app.origin}/.well-known/oauth-protected-resource`);
+    assert.equal(response.status, 200);
+    const metadata = await response.json();
+    assert.equal(metadata.resource, RESOURCE);
+    assert.deepEqual(metadata.authorization_servers, [ISSUER]);
+  });
+
+  test('a client in a browser may read where to sign in from the 401', async () => {
+    const response = await post(LIST_TOOLS, { origin: 'https://client.example' });
+    assert.equal(response.status, 401);
+    const exposed = (response.headers.get('access-control-expose-headers') ?? '').toLowerCase().split(/\s*,\s*/);
+    assert.ok(exposed.includes('www-authenticate'), `exposed headers: ${exposed.join(', ')}`);
   });
 
   test('the authorization server metadata points at Gleap with PKCE', async () => {
@@ -241,5 +261,348 @@ describe('OAuth bearer tokens', () => {
     const { text } = await callText(chatGpt, hidden);
     assert.doesNotMatch(text, /not found|unknown tool/i);
     await chatGpt.close();
+  });
+});
+
+describe('a connection that hides personal data', () => {
+  const TICKET_ID = '6acd60b0e0cc20ae1f21ea10';
+  const CONTACT_ID = '6acd609dbadbf99395c76a7f';
+  const EMAIL = 'dom@studio.test';
+  const PHONE = '+43 660 1234567';
+  const NAME = 'Dom Player';
+  const ticket = () => ({
+    id: TICKET_ID,
+    bugId: 143790,
+    type: 'BUG',
+    title: 'Crash on level 3',
+    status: 'OPEN',
+    description: `The game crashes. Reach me at ${EMAIL} or ${PHONE}.`,
+    formData: { reportedBy: EMAIL, description: 'Crash on level 3' },
+    customData: { playerId: 'player-8812' },
+    session: { _id: CONTACT_ID, id: CONTACT_ID, name: NAME, email: EMAIL, userId: 'player-8812', lang: 'de', gleapId: 'a'.repeat(32) },
+  });
+  const answerLikeGleap = () =>
+    gleapApi.answerWith((request) => {
+      if (request.url.includes('/tickets/')) return { status: 200, data: ticket() };
+      if (request.url.endsWith('/projects/ticket-types')) return { status: 200, data: { ticketTypes: [] } };
+      if (request.url.includes('/knowledge') || request.url.includes('/search')) {
+        return { status: 200, data: { results: [{ title: 'Contact us', content: 'Write to support@studio.test' }] } };
+      }
+      return { status: 200, data: {} };
+    });
+  const hiding = async (headers: Record<string, string> = {}) =>
+    connect({ authorization: `Bearer ${await tokenFor({ claims: { hide_personal_data: true } })}`, ...headers });
+  const personal = (text: string) => text.includes(EMAIL) || text.includes(PHONE) || text.includes(NAME) || text.includes('player-8812');
+
+  test('a ticket leaves with the contact as an id and without email, phone number, name or user id', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    const { result, text } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    await client.close();
+    assert.notEqual(result.isError, true);
+    assert.equal(personal(JSON.stringify(result)), false, text);
+    assert.deepEqual(result.structuredContent?.session, { id: CONTACT_ID, lang: 'de' });
+    assert.equal(result.structuredContent?.bugId, 143790);
+    assert.equal(result.structuredContent?.title, 'Crash on level 3');
+    assert.equal(result.structuredContent?.description, 'The game crashes. Reach me at [email] or [phone].');
+  });
+
+  test('a tool that exists to show people is refused before it calls Gleap', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    for (const [name, args] of [
+      ['get_contact', { contactId: CONTACT_ID }],
+      ['search_contacts', { searchTerm: 'dom' }],
+      ['get_ticket_screenshot', { ticketId: TICKET_ID }],
+    ] as const) {
+      const { result, text } = await callText(client, name, args);
+      assert.equal(result.isError, true, name);
+      assert.match(text, /personal data is hidden/i, name);
+    }
+    await client.close();
+    assert.deepEqual(gleapApi.requests, []);
+  });
+
+  test('tools/list leaves those tools out and keeps the ticket tools', async () => {
+    const client = await hiding();
+    const listed = new Set((await client.listTools()).tools.map((tool) => tool.name));
+    await client.close();
+    for (const name of ['search_contacts', 'get_contact', 'get_companies', 'get_survey_responses', 'get_ticket_screenshot']) {
+      assert.equal(listed.has(name), false, `${name} is listed`);
+    }
+    for (const name of ['get_ticket', 'send_message', 'search_tickets', 'get_help_center_article']) {
+      assert.equal(listed.has(name), true, `${name} is not listed`);
+    }
+  });
+
+  test("the team's own content is not scanned: an article keeps its support address", async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    const { text } = await callText(client, 'search_knowledgebase', { query: 'contact' });
+    await client.close();
+    assert.match(text, /support@studio\.test/);
+  });
+
+  test('the server instructions tell the model that personal data is hidden', async () => {
+    const client = await hiding();
+    assert.match(client.getInstructions() ?? '', /personal data is hidden/i);
+    await client.close();
+    const open = await connect({ authorization: `Bearer ${await tokenFor()}` });
+    assert.doesNotMatch(open.getInstructions() ?? '', /personal data is hidden/i);
+    await open.close();
+  });
+
+  test('the ticket prompts carry the same masked ticket', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    const prompt = await client.getPrompt({ name: 'fix_ticket', arguments: { ticket: '#143790' } });
+    await client.close();
+    const text = JSON.stringify(prompt.messages);
+    assert.equal(personal(text), false, text);
+    assert.match(text, /Crash on level 3/);
+  });
+
+  test('new customer messages of a coding session are scanned on every tool', async () => {
+    gleapApi.answerWith(() => ({ status: 200, data: { newCustomerMessages: [{ at: '2026-12-09T10:30:00.000Z', text: `Any news? ${EMAIL}` }] } }));
+    const client = await hiding({ 'x-gleap-session-id': '64f0c0ffee0000000000c0de' });
+    const tool = (await client.listTools()).tools.find(({ name }) => name === 'create_snippet');
+    assert.ok(tool);
+    const { result, text } = await callText(client, 'create_snippet', sampleArgs(tool.inputSchema as JsonSchema, 'create_snippet'));
+    await client.close();
+    assert.match(text, /Any news\? \[email\]/);
+    assert.equal(JSON.stringify(result).includes(EMAIL), false, text);
+  });
+
+  test('without the claim, and with an API key, a ticket leaves as before', async () => {
+    for (const headers of [{ authorization: `Bearer ${await tokenFor()}` }, apiKeyHeaders()]) {
+      answerLikeGleap();
+      const client = await connect(headers);
+      const { result } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+      const contact = await callText(client, 'get_contact', { contactId: CONTACT_ID });
+      const listed = (await client.listTools()).tools.map((tool) => tool.name);
+      await client.close();
+      const { gleapId: _widgetCredential, ...contactAsBefore } = ticket().session;
+      assert.deepEqual(result.structuredContent?.session, contactAsBefore);
+      assert.match(String(result.structuredContent?.description), new RegExp(EMAIL));
+      assert.notEqual(contact.result.isError, true);
+      assert.ok(listed.includes('search_contacts'));
+    }
+  });
+
+  test('a grant with several projects hides personal data in every one of them', async () => {
+    answerLikeGleap();
+    const projects = [
+      { id: 'main-project', name: 'Main', api_key: API_KEY },
+      { id: 'other-project', name: 'Other', api_key: API_KEY },
+      { id: 'free-project', name: 'Free', error: 'plan' },
+    ];
+    const claims = { project_id: 'main-project', projects, hide_personal_data: true };
+    const client = await connect({ authorization: `Bearer ${await tokenFor({ claims })}` });
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    for (const projectId of ['main-project', 'other-project']) {
+      const hidden = await callText(client, 'get_ticket', { ticketId: TICKET_ID, projectId });
+      assert.equal(personal(JSON.stringify(hidden.result)), false, hidden.text);
+      assert.deepEqual(hidden.result.structuredContent?.session, { id: CONTACT_ID, lang: 'de' });
+      const contact = await callText(client, 'get_contact', { contactId: CONTACT_ID, projectId });
+      assert.equal(contact.result.isError, true);
+      assert.match(contact.text, /personal data is hidden/i);
+    }
+    await client.close();
+    assert.equal(listed.includes('get_contact'), false, 'a project without a key does not bring the refused tools back');
+    assert.ok(listed.includes('get_ticket'));
+  });
+
+  // The API does not mask, so Gleap marks the key of a hiding connection and accepts it only with this secret.
+  const secretsSent = () => gleapApi.requests.map((request) => request.headers['x-gleap-proxy-secret']);
+  const markedKey = () =>
+    new SignJWT({ id: 'delegate-1', projectId: 'oauth-project', userType: 'service_account', hidePersonalData: true })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setExpirationTime('5m')
+      .sign(new TextEncoder().encode('a-secret-only-the-gleap-api-knows'));
+
+  test('its calls to Gleap prove they come from this server; other connections never send the secret', async () => {
+    answerLikeGleap();
+    const client = await hiding();
+    await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    await callText(client, 'get_teams');
+    await client.close();
+    assert.ok(gleapApi.requests.length >= 2);
+    assert.deepEqual([...new Set(secretsSent())], [PROXY_SECRET]);
+
+    for (const headers of [{ authorization: `Bearer ${await tokenFor()}` }, apiKeyHeaders()]) {
+      gleapApi.reset();
+      answerLikeGleap();
+      const open = await connect(headers);
+      await callText(open, 'get_ticket', { ticketId: TICKET_ID });
+      await open.close();
+      assert.ok(gleapApi.requests.length >= 1);
+      assert.deepEqual([...new Set(secretsSent())], [undefined]);
+    }
+  });
+
+  test('a key that carries the mark hides, also when it comes in by header', async () => {
+    answerLikeGleap();
+    const key = await markedKey();
+    const client = await connect({ 'x-gleap-api-key': key, 'x-gleap-project-id': 'oauth-project' });
+    const ticket = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    const contact = await callText(client, 'get_contact', { contactId: CONTACT_ID });
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    await client.close();
+    assert.equal(personal(JSON.stringify(ticket.result)), false, ticket.text);
+    assert.equal(contact.result.isError, true);
+    assert.equal(listed.includes('get_contact'), false);
+    assert.deepEqual([...new Set(secretsSent())], [PROXY_SECRET]);
+    assert.equal(gleapApi.requests[0].headers.authorization, `Bearer ${key}`);
+  });
+
+  test('a token whose key carries the mark hides, also without the claim at its top', async () => {
+    answerLikeGleap();
+    const client = await connect({ authorization: `Bearer ${await tokenFor({ claims: { api_key: await markedKey() } })}` });
+    const ticket = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+    await client.close();
+    assert.equal(personal(JSON.stringify(ticket.result)), false, ticket.text);
+  });
+
+  // Gleap's own texts name the customer: Kai's replies ("…, Dom."), its findings, the AI summary.
+  describe("the contact's name in texts", () => {
+    const named = () => ({
+      ...ticket(),
+      aiSummary: 'Dom Player says the game crashes on level 3.',
+      kaiSupportFinding: { description: 'Customer Dom reports a crash since the update.' },
+    });
+    const messages = () => ({
+      results: [
+        { id: 'm1', type: 'TEXT', session: CONTACT_ID, comment: 'The game crashes on level 3.' },
+        { id: 'm2', type: 'TEXT', bot: true, comment: "I'm sorry about the crash, Dom. I've passed this to a teammate." },
+      ],
+    });
+    const answerWithNames = () =>
+      gleapApi.answerWith((request) => {
+        if (request.url.endsWith('/messages')) return { status: 200, data: messages() };
+        if (request.url.endsWith('/tickets')) return { status: 200, data: { tickets: [named()] } };
+        if (request.url.includes('/tickets/')) return { status: 200, data: named() };
+        if (request.url.endsWith('/projects/ticket-types')) return { status: 200, data: { ticketTypes: [] } };
+        return { status: 200, data: {} };
+      });
+    const ticketReads = () => gleapApi.requests.filter((request) => request.method === 'GET' && request.url.endsWith(`/tickets/${TICKET_ID}`));
+
+    test('a ticket: its summary and Kai\'s finding lose the name', async () => {
+      answerWithNames();
+      const client = await hiding();
+      const { result, text } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+      await client.close();
+      assert.equal(/\bDom\b|Player/.test(JSON.stringify(result)), false, text);
+      assert.equal(result.structuredContent?.aiSummary, '[name] says the game crashes on level 3.');
+      assert.equal(ticketReads().length, 1, 'the name came with the ticket: no second read');
+    });
+
+    test('a ticket list: the summaries lose the names of their contacts', async () => {
+      answerWithNames();
+      const client = await hiding();
+      const { result, text } = await callText(client, 'find_tickets', { limit: 5 });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /\[name\] says the game crashes/);
+      assert.equal(/\bDom\b|Player/.test(JSON.stringify(result)), false, text);
+    });
+
+    test('the messages of a ticket: Kai\'s reply loses the name, which one more ticket read tells', async () => {
+      answerWithNames();
+      const client = await hiding();
+      const { result, text } = await callText(client, 'get_ticket_messages', { ticketId: TICKET_ID });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /sorry about the crash, \[name\]\./);
+      assert.equal(/\bDom\b/.test(JSON.stringify(result)), false, text);
+      assert.equal(ticketReads().length, 1, 'one read of the ticket for the name');
+    });
+
+    test('a ticket list: a name is replaced in its own ticket, not in the others', async () => {
+      const OTHER_TICKET = '6acd60b0e0cc20ae1f21ea11';
+      gleapApi.answerWith((request) => {
+        if (request.url.endsWith('/tickets')) {
+          return {
+            status: 200,
+            data: {
+              tickets: [
+                { ...ticket(), aiSummary: 'Dom asks about the Harper update.' },
+                { ...ticket(), id: OTHER_TICKET, bugId: 143791, aiSummary: 'Harper cannot log in; Dom from support helped.', session: { _id: 's2', name: 'Harper Lane', lang: 'en' } },
+              ],
+            },
+          };
+        }
+        return { status: 200, data: { ticketTypes: [] } };
+      });
+      const client = await hiding();
+      const { result, text } = await callText(client, 'find_tickets', { limit: 5 });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /\[name\] asks about the Harper update\./);
+      assert.match(text, /\[name\] cannot log in; Dom from support helped\./);
+    });
+
+    test('a ticket whose contact has no name is read once, not twice', async () => {
+      gleapApi.answerWith((request) => {
+        if (request.url.includes('/tickets/')) return { status: 200, data: { ...ticket(), session: { _id: CONTACT_ID, name: '', lang: 'en' } } };
+        return { status: 200, data: { ticketTypes: [] } };
+      });
+      const client = await hiding();
+      const { result, text } = await callText(client, 'get_ticket', { ticketId: TICKET_ID });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.equal(ticketReads().length, 1);
+    });
+
+    test('the read for the name is one quick attempt: a failing API does not hold the result back', async () => {
+      gleapApi.answerWith((request) => {
+        if (request.url.endsWith('/messages')) return { status: 200, data: messages() };
+        if (request.url.includes('/tickets/')) return { status: 503, data: { message: 'busy' } };
+        return { status: 200, data: {} };
+      });
+      const client = await hiding();
+      const started = Date.now();
+      const { result, text } = await callText(client, 'get_ticket_messages', { ticketId: TICKET_ID });
+      await client.close();
+      assert.notEqual(result.isError, true, text);
+      assert.match(text, /The game crashes on level 3\./);
+      assert.equal(ticketReads().length, 1, 'no retry of the read for the name');
+      assert.ok(Date.now() - started < 1_500, 'the result waited for retries');
+    });
+
+    test('new customer messages of a coding session lose the name of the ticket\'s contact too', async () => {
+      gleapApi.answerWith((request) => {
+        if (request.url.includes('/tickets/') && request.method === 'GET') return { status: 200, data: named() };
+        return { status: 200, data: { newCustomerMessages: [{ at: '2026-12-09T10:30:00.000Z', text: 'Thanks! Dom Player' }] } };
+      });
+      const client = await hiding({ 'x-gleap-session-id': '64f0c0ffee0000000000c0de' });
+      const { result, text } = await callText(client, 'send_message', { ticketId: TICKET_ID, text: 'We are on it.' });
+      await client.close();
+      assert.match(text, /New customer messages/);
+      assert.equal(/\bDom\b|Player/.test(JSON.stringify(result)), false, text);
+      assert.match(text, /Thanks! \[name\]/);
+    });
+
+    test('the server instructions name the new placeholders', async () => {
+      const client = await hiding();
+      assert.match(client.getInstructions() ?? '', /\[name\].*\[user id\]/s);
+      await client.close();
+    });
+
+    test('a connection that does not hide: the same texts as before, and no extra read', async () => {
+      answerWithNames();
+      const client = await connect({ authorization: `Bearer ${await tokenFor()}` });
+      const { text } = await callText(client, 'get_ticket_messages', { ticketId: TICKET_ID });
+      await client.close();
+      assert.match(text, /sorry about the crash, Dom\./);
+      assert.equal(ticketReads().length, 0);
+    });
+  });
+
+  test('every tool has a class, so a new tool cannot leak by being forgotten', async () => {
+    const client = await connect(apiKeyHeaders());
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    await client.close();
+    const unclassified = names.filter((name) => !isClassifiedTool(name));
+    assert.deepEqual(unclassified, [], 'add each of these to one list in src/utils/personalDataTools.ts');
   });
 });

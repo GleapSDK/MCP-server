@@ -1,8 +1,9 @@
 import axios, { AxiosError, AxiosResponse } from "axios";
-import { API_TIMEOUT, GLEAP_API_BASE } from "../config/index.js";
+import { API_TIMEOUT, GLEAP_API_BASE, INTERNAL_PROXY_SECRET } from "../config/index.js";
 import { GleapApiResponse } from "../types/index.js";
 import { agentSessionHeaders, noteSessionSignals } from "./agentSession.js";
-import { getCredsOrThrow, getSessionScope } from "./credentials.js";
+import { getCredsOrThrow, getSessionScope, hidesPersonalData } from "./credentials.js";
+import { notePeopleIn } from "./personalDataPeople.js";
 
 // -------- Headers --------
 
@@ -16,6 +17,8 @@ export const defaultHeaders = (apiKey: string, projectId: string) => ({
   // A customer-scoped caller (Kai Support, the analyst) is scoped on the Server too, not only by this server's
   // tool policy: the Server leaves out what that customer may not see (round 6: kaiSupportFinding).
   ...(getSessionScope() ? { "x-gleap-scope-session": getSessionScope() as string } : {}),
+  // The API accepts the key of a connection that hides personal data only from this server (utils/personalDataMode.ts).
+  ...(hidesPersonalData() && INTERNAL_PROXY_SECRET ? { "x-gleap-proxy-secret": INTERNAL_PROXY_SECRET } : {}),
 });
 
 /**
@@ -36,6 +39,12 @@ export const jsonHeaders = (apiKey: string, projectId: string) => ({
 
 /** Whether a write of the current call names a coding session (its answers then speak for it). */
 const writeNamesSession = (): boolean => Object.keys(agentSessionHeaders()).length > 0;
+
+/** What every answer of the Gleap API is read for, success or refusal, whatever the tool does with it. */
+const noteAnswer = (answer: Parameters<typeof noteSessionSignals>[0]): void => {
+  noteSessionSignals(answer);
+  notePeopleIn(answer.body);
+};
 
 // -------- Response helpers --------
 
@@ -114,7 +123,7 @@ const apiErrorMessage = (err: AxiosError): string => {
 const handleApiError = (err: unknown, at?: { path: string; sentSessionId: boolean }): GleapApiResponse => {
   if (err instanceof AxiosError) {
     // The episode guard's refusal (409) carries the session's state: stop, or newer customer messages.
-    if (at && err.response) noteSessionSignals({ ...at, body: err.response.data, refusedStatus: err.response.status });
+    if (at && err.response) noteAnswer({ ...at, body: err.response.data, refusedStatus: err.response.status });
     const status = err.response?.status ?? 500;
     const message = apiErrorMessage(err);
     // Pass the response body through so tools can react to typed API
@@ -222,6 +231,8 @@ export const withRetry = async <T>(
   }
 };
 
+const QUICK_READ_TIMEOUT_MS = 3_000;
+
 // -------- API call helpers --------
 
 export const gleapGet = async (
@@ -237,7 +248,7 @@ export const gleapGet = async (
         timeout,
       }),
     );
-    noteSessionSignals({ path, body: resp.data, sentSessionId: false });
+    noteAnswer({ path, body: resp.data, sentSessionId: false });
     const data = opts?.listType
       ? toStructuredListContent(resp.data, opts.listType)
       : resp.data;
@@ -255,18 +266,20 @@ export const gleapGet = async (
  */
 export const gleapGetData = async (
   path: string,
-  opts?: { params?: Record<string, unknown> }
+  opts?: { params?: Record<string, unknown>; quick?: boolean }
 ): Promise<{ data: unknown; headers?: Record<string, unknown> } | { error: GleapApiResponse }> => {
   const { apiKey, projectId } = getCredsOrThrow();
+  const send = (timeout: number): Promise<AxiosResponse> =>
+    axios.get(`${GLEAP_API_BASE}${path}`, {
+      params: opts?.params,
+      headers: defaultHeaders(apiKey, projectId),
+      timeout,
+    });
   try {
-    const resp: AxiosResponse = await withRetry("read", (timeout) =>
-      axios.get(`${GLEAP_API_BASE}${path}`, {
-        params: opts?.params,
-        headers: defaultHeaders(apiKey, projectId),
-        timeout,
-      }),
-    );
-    noteSessionSignals({ path, body: resp.data, sentSessionId: false });
+    // `quick`: a read the caller can do without, after its real work is done: one short attempt, so a slow API cannot
+    // hold a finished result back until the client gives up and sends its write again.
+    const resp: AxiosResponse = opts?.quick ? await send(QUICK_READ_TIMEOUT_MS) : await withRetry("read", send);
+    noteAnswer({ path, body: resp.data, sentSessionId: false });
     return { data: resp.data, headers: resp.headers as Record<string, unknown> };
   } catch (err) {
     return { error: handleApiError(err, { path, sentSessionId: false }) };
@@ -293,7 +306,7 @@ export const gleapPost = async (
         timeout,
       }),
     );
-    noteSessionSignals({ path, body: resp.data, sentSessionId });
+    noteAnswer({ path, body: resp.data, sentSessionId });
     return wrapResponse(resp.data);
   } catch (err) {
     return handleApiError(err, { path, sentSessionId });
@@ -311,7 +324,7 @@ export const gleapPut = async (
       headers: jsonHeaders(apiKey, projectId),
       timeout: API_TIMEOUT,
     });
-    noteSessionSignals({ path, body: resp.data, sentSessionId });
+    noteAnswer({ path, body: resp.data, sentSessionId });
     return wrapResponse(resp.data);
   } catch (err) {
     return handleApiError(err, { path, sentSessionId });
@@ -326,7 +339,7 @@ export const gleapDelete = async (path: string): Promise<GleapApiResponse> => {
       headers: writeHeaders(apiKey, projectId),
       timeout: API_TIMEOUT,
     });
-    noteSessionSignals({ path, body: resp.data, sentSessionId });
+    noteAnswer({ path, body: resp.data, sentSessionId });
     return wrapResponse(resp.data);
   } catch (err) {
     return handleApiError(err, { path, sentSessionId });

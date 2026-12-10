@@ -15,6 +15,8 @@ export interface GleapTokenClaims extends JWTPayload {
   api_key: string;
   /** Multi-project grants only: every project, main project first; a project without a key says why. */
   projects?: Array<{ id: string; name?: string; api_key?: string; error?: "plan" | "unavailable" }>;
+  /** The connection hides personal data, in every project (utils/personalDataMode.ts). */
+  hide_personal_data?: boolean;
   scope: string;
   client_id?: string;
   user_id?: string;

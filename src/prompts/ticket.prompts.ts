@@ -10,9 +10,10 @@ import { slimTicket } from "../utils/projections.js";
 import { stripShareTokens } from "../utils/shareTokenRedaction.js";
 
 /**
- * MCP prompts (slash commands in most clients): `/fix_ticket #123` and
- * `/answer_ticket #123` start a Gleap ticket workflow in the agent with the
- * workflow text and a summary of the ticket.
+ * MCP prompts (slash commands in most clients): `/fix_ticket #123`,
+ * `/answer_ticket #123` and `/solve_ticket #123` start a Gleap ticket workflow
+ * in the agent with the workflow text (for a session in the person's own app,
+ * the Server's brief with its rules first) and a summary of the ticket.
  *
  * Prompts are not tools, so neither the session-scope policy nor the share
  * token redaction (both patch registerTool) covers them: they refuse
@@ -132,6 +133,23 @@ export const registerTicketPrompts = (server: McpServer, projects?: ProjectCreds
       const workflow = await inProject(project, () => workflowText(ref, "answer"));
       return promptMessage(
         `Answer Gleap ticket ${ref} from what this repository's code does. You own this ticket until it is solved: keep working it through the customer's replies. Follow the workflow below; fetch the full conversation with the Gleap tools first.${projectLine(project)}\n\n## Ticket\n\`\`\`json\n${summaryOf(data)}\n\`\`\`\n\n## Workflow\n${workflow}`,
+      );
+    },
+  );
+
+  server.registerPrompt(
+    "solve_ticket",
+    {
+      title: "Solve a Gleap ticket",
+      description: "Take a whole Gleap ticket until it is solved with Gleap's workflow: investigate, then answer the customer, fix a bug with a PR, put a wish on the roadmap, or ask the team.",
+      argsSchema,
+    },
+    async ({ ticket, project: requested }: { ticket: string; project?: string }) => {
+      const ref = ticketRef(ticket);
+      const { data, project } = await findTicket(ref, projects, requested);
+      const workflow = await inProject(project, () => workflowText(ref, "solve"));
+      return promptMessage(
+        `Solve Gleap ticket ${ref}. You have the whole ticket until it is solved or you hand it back, and you talk to the customer yourself as the rules below say. Follow the workflow below; fetch the full conversation with the Gleap tools first.${projectLine(project)}\n\n## Ticket\n\`\`\`json\n${summaryOf(data)}\n\`\`\`\n\n## Workflow\n${workflow}`,
       );
     },
   );

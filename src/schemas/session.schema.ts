@@ -68,7 +68,7 @@ export const WrapUpArgs = z.object({
           .enum(WRAP_UP_ACTIONS)
           .optional()
           .describe(
-            "merge_pr | open_pr | review_changes (need the session's open PR), open_preview (needs a running preview). send_customer_update is removed: ask your operator in your own conversation and send the reply with send_message.",
+            "merge_pr | open_pr | review_changes (need the session's open PR), open_preview (needs a running preview). send_customer_update is removed: send customer replies with send_message, as your session's rule for customer messages says.",
           ),
         message: z
           .string()
@@ -127,10 +127,59 @@ export const PublishArtifactArgs = z.object({
     .describe("Pass the artifactId from an earlier result to publish a new version of the same page instead of a new one."),
 });
 
+export const GetSessionBriefArgs = z.object({
+  sessionId: SESSION_ID.unwrap().describe("The 24-char Gleap coding-session id your kickoff names."),
+});
+
 export const GetTicketScreenshotArgs = z.object({
   ticketId: z
     .string()
     .min(1)
     .max(40)
     .describe("The ticket (24-char id or #number) whose SDK screenshot you want to see."),
+});
+
+/** How a run ended (Server runVerdict.logic `RunVerdict`): bug while fixing, any other value instead of a PR. */
+export const RUN_VERDICTS = ["bug", "answer", "setting", "their_side", "feature_request", "cannot_reproduce", "already_fixed", "split"] as const;
+
+const proofRun = z
+  .object({
+    ok: z.boolean().describe("true: the step works as the customer expects; false: it shows the customer's problem."),
+    note: z.string().max(500).optional().describe("One short line on what you saw."),
+    imageUrl: z.string().max(500).optional().describe("A screenshot URL share_screenshot returned on this session. Other URLs are dropped."),
+  })
+  .optional();
+
+export const ReportResultArgs = z.object({
+  ...sessionTarget,
+  verdict: z
+    .object({
+      verdict: z
+        .enum(RUN_VERDICTS)
+        .describe(
+          "answer (works as intended), setting, their_side (a browser, OS or another vendor), feature_request, cannot_reproduce, already_fixed: the run ends without a PR and Operator tells the customers. split: some joined reports are another problem; the run goes on. bug: it is a bug, you fix it (optional).",
+        ),
+      summary: z.string().min(1).max(1000).describe("One or two sentences for the team: what the code shows."),
+      evidence: z.array(z.string().max(500)).max(10).optional().describe("`repo/file:line — note` entries that show it."),
+      nextStep: z.string().max(1000).optional().describe("The setting or workaround; for cannot_reproduce the one thing that is missing."),
+      commit: z.string().max(64).optional().describe("already_fixed: the commit on the default branch that fixed it."),
+      pullRequestUrl: z.string().max(500).optional().describe("already_fixed: the pull request that fixed it."),
+      ticketIds: z.array(z.string().max(40)).max(20).optional().describe("split: the joined reports (24-char ids or #numbers) that are another problem."),
+    })
+    .optional()
+    .describe("How the run ended. Send it instead of a PR when the code shows it is not a bug."),
+  proof: z
+    .object({
+      steps: z
+        .array(z.object({ text: z.string().min(1).max(300).describe("One step the customer took."), before: proofRun, after: proofRun }))
+        .max(12)
+        .optional()
+        .describe("The customer's steps, run on the base commit (before) and on your branch (after)."),
+      baseSha: z.string().max(64).optional(),
+      headSha: z.string().max(64).optional(),
+      tests: z.array(z.string().max(300)).max(12).optional().describe("The test you added for it, if any."),
+      reason: z.string().max(300).optional().describe("Why you could not run the steps, when you could not."),
+    })
+    .optional()
+    .describe("Only where you can run the app: the proof you made yourself. Never report a run you did not do."),
 });

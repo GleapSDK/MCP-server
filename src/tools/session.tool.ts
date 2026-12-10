@@ -1,10 +1,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import axios from "axios";
 import {
+  GetSessionBriefArgs,
   GetTicketScreenshotArgs,
   MAX_ARTIFACT_HTML_BYTES,
   MAX_SHARE_BASE64_BYTES,
   PublishArtifactArgs,
+  ReportResultArgs,
   ShareScreenshotArgs,
   UpdatePlanArgs,
   WrapUpArgs,
@@ -63,6 +65,20 @@ export const MAX_TICKET_SCREENSHOT_BYTES = 2_000_000;
 
 export const registerSessionTools = (server: McpServer) => {
   server.registerTool(
+    "get_session_brief",
+    {
+      title: "Get Session Brief",
+      description:
+        "The kickoff of a Gleap coding session: the first call when a kickoff names a Gleap coding session (its sessionId). The result is the agent's kickoff: the ticket, the ownership rules, Kai Support's findings, what an earlier session left, the repository and the setup steps. The workflow itself comes from the Gleap plugin skill the brief names. The result also carries the operator's newest feedback and the session file the Gleap plugin reads. A stopped session returns only the STOP instruction.",
+      inputSchema: GetSessionBriefArgs.shape,
+      // Not read-only: Gleap hands out operator feedback once, and a
+      // multi-project grant must name the session's project.
+      annotations: { ...WRITE, idempotentHint: true },
+    },
+    async ({ sessionId }): Promise<GleapApiResponse> => getSessionBrief(sessionId),
+  );
+
+  server.registerTool(
     "update_plan",
     {
       title: "Update Plan",
@@ -95,7 +111,7 @@ export const registerSessionTools = (server: McpServer) => {
     {
       title: "Wrap Up",
       description:
-        "Post the end-of-turn summary of a Gleap coding session, shown as the session's next-step card: a short recap (what is now true, then what is not done or not verified) and at most one question for the operator with one or two actions, recommended first. Actions: merge_pr, open_pr or review_changes (the session has an open PR), open_preview (a preview is running). Customer replies are not a wrap-up action: ask your operator in your own conversation and send the approved text with send_message. Reply-only buttons are not supported: Gleap cannot send a reply to an agent on the operator's machine. Address the session like report_progress (sessionId, or ticketId).",
+        "Post the end-of-turn summary of a Gleap coding session, shown as the session's next-step card: a short recap (what is now true, then what is not done or not verified) and at most one question for the operator with one or two actions, recommended first. Actions: merge_pr, open_pr or review_changes (the session has an open PR), open_preview (a preview is running). Customer replies are not a wrap-up action: send them with send_message, as your session's rule for customer messages says. Reply-only buttons are not supported: Gleap cannot send a reply to an agent on the operator's machine. Address the session like report_progress (sessionId, or ticketId).",
       inputSchema: WrapUpArgs.shape,
       annotations: { ...WRITE, idempotentHint: false },
     },
@@ -127,6 +143,33 @@ export const registerSessionTools = (server: McpServer) => {
         // No actions in the view: only Gleap can run them, so this host would show dead buttons. It links there instead.
         { kind: "wrap_up", recap: recap.trim(), ask: ask?.trim() || undefined, url },
       );
+    },
+  );
+
+  server.registerTool(
+    "report_result",
+    {
+      title: "Report Result",
+      description:
+        "How your Gleap coding run ended, and the proof you made. `verdict`: send it instead of a PR when the code shows the ticket is not a bug (answer = works as intended, setting, their_side, feature_request, cannot_reproduce, already_fixed): Operator answers or asks the customers, you write to nobody and stop. `split` takes joined reports that are another problem off the bug; go on with the fix. `proof`: only where you can run the app, the customer's steps on the base commit and on your branch; Gleap calls it proven only when every step failed before and passed after. Address the session like report_progress (sessionId, or ticketId).",
+      inputSchema: ReportResultArgs.shape,
+      annotations: { ...WRITE, idempotentHint: false },
+    },
+    async ({ sessionId, ticketId, verdict, proof }): Promise<GleapApiResponse> => {
+      const route = sessionRoute({ sessionId, ticketId }, "agent-result");
+      if (!route) return missingTargetResponse();
+      if (!verdict && !proof) return failure("Send a verdict, a proof, or both.");
+      const res = await gleapPost(route.path, { ...(route.ticketId ? { ticketId: route.ticketId } : {}), verdict, proof });
+      if (res.isError) return res;
+      const result = res.structuredContent as Record<string, any> | undefined;
+      const early = stoppedOrFailed(result);
+      if (early) return early;
+      return {
+        content: [result?.message, sessionIdLine({ sessionId, ticketId }, result)]
+          .filter((line): line is string => typeof line === "string" && line.length > 0)
+          .map((text) => ({ type: "text" as const, text })),
+        structuredContent: result ?? {},
+      };
     },
   );
 
@@ -286,6 +329,26 @@ export const fetchWorkflow = async (
   return withLines(
     { content: [{ type: "text", text: markdown }], structuredContent: result },
     [operatorFeedbackLine(result), sessionIdLine(target, result), hookLine(result)],
+  );
+};
+
+/**
+ * The session's kickoff: GET agent-workflow without a kind, so the Server picks the session's own
+ * kind and returns the brief as Markdown (`markdown`; `brief` is its structured form).
+ */
+export const getSessionBrief = async (sessionId: string): Promise<GleapApiResponse> => {
+  const route = sessionRoute({ sessionId }, "agent-workflow");
+  if (!route) return failure("Pass sessionId: the 24-char Gleap coding-session id your kickoff names.");
+  const fetched = await gleapGetData(route.path);
+  if ("error" in fetched) return fetched.error;
+  const result = (fetched.data ?? {}) as Record<string, any>;
+  const early = stoppedOrFailed(result);
+  if (early) return early;
+  const brief = typeof result.markdown === "string" ? result.markdown : "";
+  if (!brief.trim()) return failure("Gleap returned no brief for this session.");
+  return withLines(
+    { content: [{ type: "text", text: brief }], structuredContent: result },
+    [operatorFeedbackLine(result), hookLine(result)],
   );
 };
 

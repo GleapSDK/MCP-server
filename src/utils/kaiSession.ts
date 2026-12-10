@@ -5,7 +5,8 @@ import { validationErrorResponse } from "./api.js";
 
 /**
  * Shared plumbing for the external-session tools (report_progress, update_plan,
- * wrap_up, share_screenshot, publish_artifact) and the workflow prompts.
+ * wrap_up, report_result, share_screenshot, publish_artifact), take_task and the
+ * workflow prompts.
  *
  * Tenant scoping lives in the Gleap API: every call carries the caller's
  * project + credentials (never anything from the tool args), and the API only
@@ -48,10 +49,13 @@ export const missingTargetResponse = (): GleapApiResponse => ({
 
 export const failure = (message: string): GleapApiResponse => ({ ...validationErrorResponse(message), isError: true });
 
+/** The tools that report to a coding session: named wherever a result hands the agent its session id (here, take_task). */
+export const SESSION_TOOL_NAMES = "report_progress, update_plan, wrap_up, report_result, share_screenshot, publish_artifact";
+
 /** "Pass sessionId …" when the session was resolved from the ticket. */
 export const sessionIdLine = (target: SessionTarget, result: Record<string, any> | undefined): string | null =>
   !target.sessionId && typeof result?.sessionId === "string"
-    ? `Gleap coding session ${result.sessionId}. Pass sessionId "${result.sessionId}" on your next Gleap session calls (report_progress, update_plan, wrap_up, share_screenshot, publish_artifact).`
+    ? `Gleap coding session ${result.sessionId}. Pass sessionId "${result.sessionId}" on your next Gleap session calls (${SESSION_TOOL_NAMES}).`
     : null;
 
 /**

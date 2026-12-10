@@ -6,6 +6,7 @@ import {
   MAX_ARTIFACT_HTML_BYTES,
   MAX_SHARE_BASE64_BYTES,
   PublishArtifactArgs,
+  ReportResultArgs,
   ShareScreenshotArgs,
   UpdatePlanArgs,
   WrapUpArgs,
@@ -142,6 +143,33 @@ export const registerSessionTools = (server: McpServer) => {
         // No actions in the view: only Gleap can run them, so this host would show dead buttons. It links there instead.
         { kind: "wrap_up", recap: recap.trim(), ask: ask?.trim() || undefined, url },
       );
+    },
+  );
+
+  server.registerTool(
+    "report_result",
+    {
+      title: "Report Result",
+      description:
+        "How your Gleap coding run ended, and the proof you made. `verdict`: send it instead of a PR when the code shows the ticket is not a bug (answer = works as intended, setting, their_side, feature_request, cannot_reproduce, already_fixed): Operator answers or asks the customers, you write to nobody and stop. `split` takes joined reports that are another problem off the bug; go on with the fix. `proof`: only where you can run the app, the customer's steps on the base commit and on your branch; Gleap calls it proven only when every step failed before and passed after. Address the session like report_progress (sessionId, or ticketId).",
+      inputSchema: ReportResultArgs.shape,
+      annotations: { ...WRITE, idempotentHint: false },
+    },
+    async ({ sessionId, ticketId, verdict, proof }): Promise<GleapApiResponse> => {
+      const route = sessionRoute({ sessionId, ticketId }, "agent-result");
+      if (!route) return missingTargetResponse();
+      if (!verdict && !proof) return failure("Send a verdict, a proof, or both.");
+      const res = await gleapPost(route.path, { ...(route.ticketId ? { ticketId: route.ticketId } : {}), verdict, proof });
+      if (res.isError) return res;
+      const result = res.structuredContent as Record<string, any> | undefined;
+      const early = stoppedOrFailed(result);
+      if (early) return early;
+      return {
+        content: [result?.message, sessionIdLine({ sessionId, ticketId }, result)]
+          .filter((line): line is string => typeof line === "string" && line.length > 0)
+          .map((text) => ({ type: "text" as const, text })),
+        structuredContent: result ?? {},
+      };
     },
   );
 

@@ -51,7 +51,7 @@ export const failure = (message: string): GleapApiResponse => ({ ...validationEr
 /** "Pass sessionId …" when the session was resolved from the ticket. */
 export const sessionIdLine = (target: SessionTarget, result: Record<string, any> | undefined): string | null =>
   !target.sessionId && typeof result?.sessionId === "string"
-    ? `Gleap coding session ${result.sessionId}. Pass sessionId "${result.sessionId}" on your next Gleap session calls (report_progress, update_plan, wrap_up, share_screenshot, publish_artifact).`
+    ? `Gleap coding session ${result.sessionId}. Pass sessionId "${result.sessionId}" on your next Gleap session calls (report_progress, update_plan, wrap_up, report_result, share_screenshot, publish_artifact).`
     : null;
 
 /**

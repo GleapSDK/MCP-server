@@ -53,19 +53,35 @@ export const ReportProgressArgs = z.object({
     .object({
       kind: z
         .enum(QUESTION_KINDS)
-        .describe("question (an open question), approval (a go-ahead, e.g. for your plan), auth (a sign-in, secret or access you lack), choice (pick one of options)."),
+        .describe(
+          "question (an open question), approval (a go-ahead, e.g. for your plan), auth (an access you lack: answered Allow or Not now; never ask for a secret), choice (pick one of options).",
+        ),
       prompt: z.string().min(1).max(500).describe("The question in one or two sentences, answerable without reading your session."),
       options: z
         .array(z.string().min(1).max(120))
         .max(6)
         .optional()
-        .describe("The answers to pick from (choice, approval), your recommendation first."),
+        .describe("The answers to pick from (choice, approval), two or three short ones. An access request (auth) without options is answered Allow or Not now."),
+      recommended: z
+        .string()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe("The one of options you recommend, as its exact label."),
+      why: z.string().min(1).max(300).optional().describe("Why you recommend it, in one sentence."),
+      links: z
+        .array(z.string().min(1).max(300))
+        .max(6)
+        .optional()
+        .describe("What the decision rests on: URLs or file:line references, at most six."),
       audience: z
         .enum(QUESTION_AUDIENCES)
         .describe("team: your team decides; ask the person running you as well. customer: only the customer can answer; once your operator agrees, ask the customer with send_message yourself and report needs_input while you wait for the reply."),
     })
     .optional()
-    .describe("With status needs_input: what you wait on, shown on the ticket instead of a silent wait."),
+    .describe(
+      "With status needs_input: what you wait on, shown on the ticket instead of a silent wait. A question for the team becomes a decision card on the ticket: for a product decision or an access request send options, recommended, why and links.",
+    ),
   customerLine: z
     .string()
     .max(300)

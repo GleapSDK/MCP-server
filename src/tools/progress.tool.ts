@@ -75,15 +75,28 @@ const reportedPhase = (args: { phase?: string; status?: string; step?: string; p
   return "done"; // completed without a PR, failed, cancelled
 };
 
-/** Trimmed question with its blank options dropped; none when the prompt is blank. */
+const trimmedOrUndefined = (text: string | undefined): string | undefined => text?.trim() || undefined;
+
+const trimmedList = (list: string[] | undefined): string[] => (list ?? []).map((entry) => entry.trim()).filter(Boolean);
+
+/** Trimmed question with its blank options and links dropped; none when the prompt is blank. */
 const cleanQuestion = (question: ReportProgressQuestion | undefined): ReportProgressQuestion | undefined => {
   const prompt = question?.prompt.trim();
   if (!question || !prompt) return undefined;
-  const options = (question.options ?? []).map((option) => option.trim()).filter(Boolean);
-  return { kind: question.kind, prompt, audience: question.audience, ...(options.length ? { options } : {}) };
+  const options = trimmedList(question.options);
+  const links = trimmedList(question.links);
+  const recommended = trimmedOrUndefined(question.recommended);
+  const why = trimmedOrUndefined(question.why);
+  return {
+    kind: question.kind,
+    prompt,
+    audience: question.audience,
+    ...(options.length ? { options } : {}),
+    ...(recommended ? { recommended } : {}),
+    ...(why ? { why } : {}),
+    ...(links.length ? { links } : {}),
+  };
 };
-
-const trimmedOrUndefined = (text: string | undefined): string | undefined => text?.trim() || undefined;
 
 const refusal = (text: string, error: string): GleapApiResponse => ({
   isError: true,
@@ -97,7 +110,7 @@ export const registerProgressTools = (server: McpServer) => {
     {
       title: "Report Progress",
       description:
-        "Report the status of your work on its Gleap coding session. It shows live on the ticket, in the inbox and in the session view; your session owns the ticket until it is solved. Each call is a full snapshot that replaces the last. Report every step change: status working with step investigating, reproduced or fixing, and a one-line message; add customerLine when the step matters to the customer. When you need an answer, report needs_input with question instead of waiting silently. When you open a PR, report completed with prUrl and the customer messages: customerUpdateMessage goes to the customer right away and customerShipMessage when the fix is live, following the project's fix-message settings (left out, Gleap drafts them; feature requests use neither, as upvoters are notified on release). Once a PR is registered, Gleap checks it and sends these messages; by default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms it, or 24 hours after the last answer without a reply). With your PR also pass problem and fix: one to three simple sentences each for the team's Merge card. When the ticket is solved, send howSolved (one paragraph on how). If you cannot fix it, report failed with the reason. Name yourself with agentKind, agentName and device. Address the session with sessionId, or with ticketId to continue or start that ticket's session (the result names the session id). The older phase field still works (status wins). The result says what happened to each customer message, lists the project's fix-message settings and message guidelines, new customer messages, and carries the session file the Gleap plugin reads.",
+        "Report the status of your work on its Gleap coding session. It shows live on the ticket, in the inbox and in the session view; your session owns the ticket until it is solved. Each call is a full snapshot that replaces the last. Report every step change: status working with step investigating, reproduced or fixing, and a one-line message; add customerLine when the step matters to the customer. When you need an answer, report needs_input with question instead of waiting silently. A question for your team (a product decision, an access you need) becomes a decision card on the ticket: send its options, the recommended one, why in one sentence and links; an access request is answered Allow or Not now and never asks for a secret. When you open a PR, report completed with prUrl and the customer messages: customerUpdateMessage goes to the customer right away and customerShipMessage when the fix is live, following the project's fix-message settings (left out, Gleap drafts them; feature requests use neither, as upvoters are notified on release). Once a PR is registered, Gleap checks it and sends these messages; by default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms it, or 24 hours after the last answer without a reply). With your PR also pass problem and fix: one to three simple sentences each for the team's Merge card. When the ticket is solved, send howSolved (one paragraph on how). If you cannot fix it, report failed with the reason. Name yourself with agentKind, agentName and device. Address the session with sessionId, or with ticketId to continue or start that ticket's session (the result names the session id). The older phase field still works (status wins). The result says what happened to each customer message, lists the project's fix-message settings and message guidelines, new customer messages, and carries the session file the Gleap plugin reads.",
       inputSchema: ReportProgressArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -150,7 +163,7 @@ export const registerProgressTools = (server: McpServer) => {
       const asked = cleanQuestion(question);
       if (status === "needs_input" && !asked) {
         return refusal(
-          "status needs_input needs question: what you wait on ({ kind, prompt, audience, options }).",
+          "status needs_input needs question: what you wait on ({ kind, prompt, audience, options, recommended, why, links }).",
           "question is required with status needs_input",
         );
       }

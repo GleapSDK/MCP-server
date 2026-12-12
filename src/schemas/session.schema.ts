@@ -142,14 +142,6 @@ export const GetTicketScreenshotArgs = z.object({
 /** How a run ended (Server runVerdict.logic `RunVerdict`): bug while fixing, any other value instead of a PR. */
 export const RUN_VERDICTS = ["bug", "answer", "setting", "their_side", "feature_request", "cannot_reproduce", "already_fixed", "split"] as const;
 
-const proofRun = z
-  .object({
-    ok: z.boolean().describe("true: the step works as the customer expects; false: it shows the customer's problem."),
-    note: z.string().max(500).optional().describe("One short line on what you saw."),
-    imageUrl: z.string().max(500).optional().describe("A screenshot URL share_screenshot returned on this session. Other URLs are dropped."),
-  })
-  .optional();
-
 export const ReportResultArgs = z.object({
   ...sessionTarget,
   verdict: z
@@ -166,20 +158,5 @@ export const ReportResultArgs = z.object({
       pullRequestUrl: z.string().max(500).optional().describe("already_fixed: the pull request that fixed it."),
       ticketIds: z.array(z.string().max(40)).max(20).optional().describe("split: the joined reports (24-char ids or #numbers) that are another problem."),
     })
-    .optional()
     .describe("How the run ended. Send it instead of a PR when the code shows it is not a bug."),
-  proof: z
-    .object({
-      steps: z
-        .array(z.object({ text: z.string().min(1).max(300).describe("One step the customer took."), before: proofRun, after: proofRun }))
-        .max(12)
-        .optional()
-        .describe("The customer's steps, run on the base commit (before) and on your branch (after)."),
-      baseSha: z.string().max(64).optional(),
-      headSha: z.string().max(64).optional(),
-      tests: z.array(z.string().max(300)).max(12).optional().describe("The test you added for it, if any."),
-      reason: z.string().max(300).optional().describe("Why you could not run the steps, when you could not."),
-    })
-    .optional()
-    .describe("Only where you can run the app: the proof you made yourself. Never report a run you did not do."),
 });

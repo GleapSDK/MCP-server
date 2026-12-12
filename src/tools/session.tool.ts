@@ -151,15 +151,14 @@ export const registerSessionTools = (server: McpServer) => {
     {
       title: "Report Result",
       description:
-        "How your Gleap coding run ended, and the proof you made. `verdict`: send it instead of a PR when the code shows the ticket is not a bug (answer = works as intended, setting, their_side, feature_request, cannot_reproduce, already_fixed): Operator answers or asks the customers, you write to nobody and stop. `split` takes joined reports that are another problem off the bug; go on with the fix. `proof`: only where you can run the app, the customer's steps on the base commit and on your branch; Gleap calls it proven only when every step failed before and passed after. Address the session like report_progress (sessionId, or ticketId).",
+        "How your Gleap coding run ended: its `verdict` (required). Send it instead of a PR when the code shows the ticket is not a bug (answer = works as intended, setting, their_side, feature_request, cannot_reproduce, already_fixed): Operator answers or asks the customers, you write to nobody and stop. `split` takes joined reports that are another problem off the bug; go on with the fix. Address the session like report_progress (sessionId, or ticketId).",
       inputSchema: ReportResultArgs.shape,
       annotations: { ...WRITE, idempotentHint: false },
     },
-    async ({ sessionId, ticketId, verdict, proof }): Promise<GleapApiResponse> => {
+    async ({ sessionId, ticketId, verdict }): Promise<GleapApiResponse> => {
       const route = sessionRoute({ sessionId, ticketId }, "agent-result");
       if (!route) return missingTargetResponse();
-      if (!verdict && !proof) return failure("Send a verdict, a proof, or both.");
-      const res = await gleapPost(route.path, { ...(route.ticketId ? { ticketId: route.ticketId } : {}), verdict, proof });
+      const res = await gleapPost(route.path, { ...(route.ticketId ? { ticketId: route.ticketId } : {}), verdict });
       if (res.isError) return res;
       const result = res.structuredContent as Record<string, any> | undefined;
       const early = stoppedOrFailed(result);

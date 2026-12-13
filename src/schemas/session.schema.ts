@@ -93,7 +93,7 @@ export const ShareScreenshotArgs = z.object({
     .min(1)
     .max(1000)
     .optional()
-    .describe("Local path of the screenshot (png, jpeg, webp or gif, at most 5 MB). You upload it yourself with the command the result gives you."),
+    .describe("Local path of the screenshot (png, jpeg, webp or gif, at most 5 MB) or a short screen recording (mp4 or webm, at most 20 MB). You upload it yourself with the command the result gives you."),
   compare_with: z
     .string()
     .min(1)

@@ -170,6 +170,8 @@ const EXT_MIME: Record<string, string> = {
   jpeg: "image/jpeg",
   webp: "image/webp",
   gif: "image/gif",
+  mp4: "video/mp4",
+  webm: "video/webm",
 };
 
 export const mimeFromPath = (path: string): string | undefined =>

@@ -177,7 +177,7 @@ export const registerSessionTools = (server: McpServer) => {
     {
       title: "Share Screenshot",
       description:
-        "Post a screenshot into the Gleap coding session thread with a one-line caption, so the operator sees what was checked (1 to 3 per turn). compare_with adds a before shot for a before/after view. This server cannot read local files: with path, the result holds a single-use upload URL and the curl command that uploads that file (valid 15 minutes), and the share appears once the upload lands. Without a shell, pass imageBase64 instead (at most 1.5 MB each). Address the session like report_progress (sessionId, or ticketId).",
+        "Post a screenshot, or a short screen recording (mp4 or webm, at most 20 MB, by path only), into the Gleap coding session thread with a one-line caption, so the operator sees what was checked (1 to 3 per turn). Name it by its file name in your report_progress proof. compare_with adds a before shot for a before/after view. This server cannot read local files: with path, the result holds a single-use upload URL and the curl command that uploads that file (valid 15 minutes), and the share appears once the upload lands. Without a shell, pass imageBase64 instead (at most 1.5 MB each). Address the session like report_progress (sessionId, or ticketId).",
       inputSchema: ShareScreenshotArgs.shape,
       annotations: { ...WRITE, idempotentHint: false },
     },
@@ -207,7 +207,7 @@ export const registerSessionTools = (server: McpServer) => {
       const paths = [path, compare_with].filter((p): p is string => typeof p === "string" && p.trim().length > 0).map((p) => p.trim());
       if (!path?.trim()) return failure("Pass path (the screenshot file; compare_with for a before shot), or imageBase64 when you cannot run a shell command.");
       for (const p of paths) {
-        if (!mimeFromPath(p)) return failure(`${p} is not a png, jpeg, webp or gif file.`);
+        if (!mimeFromPath(p)) return failure(`${p} is not a png, jpeg, webp or gif screenshot or an mp4 or webm recording.`);
       }
       const files = paths.map((p) => ({ name: baseName(p), mimeType: mimeFromPath(p) }));
       const res = await gleapPost(route.path, { ...target, ...common, files });

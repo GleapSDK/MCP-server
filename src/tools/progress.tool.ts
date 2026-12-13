@@ -104,13 +104,22 @@ const refusal = (text: string, error: string): GleapApiResponse => ({
   structuredContent: { error },
 });
 
+/** What happened to the proof the report carried, in one line (the Server's `proof` note). */
+const proofNoteLine = (note: unknown): string | null => {
+  if (!note || typeof note !== "object") return null;
+  const { stored, items, missing, error } = note as { stored?: boolean; items?: number; missing?: unknown; error?: string };
+  if (!stored) return `Your proof was not saved: ${error ?? "try once more"}`;
+  const left = Array.isArray(missing) && missing.length ? ` Not shared in this session, so left out: ${missing.join(", ")}.` : "";
+  return `Your proof is saved with ${items === 1 ? "1 file" : `${items ?? 0} files`}.${left}`;
+};
+
 export const registerProgressTools = (server: McpServer) => {
   server.registerTool(
     "report_progress",
     {
       title: "Report Progress",
       description:
-        "Report the status of your work on its Gleap coding session. It shows live on the ticket, in the inbox and in the session view; your session owns the ticket until it is solved. Each call is a full snapshot that replaces the last. Report every step change: status working with step investigating, reproduced or fixing, and a one-line message; add customerLine when the step matters to the customer. When you need an answer, report needs_input with question instead of waiting silently. A question for your team (a product decision, an access you need) becomes a decision card on the ticket: send its options, the recommended one, why in one sentence and links; an access request is answered Allow or Not now and never asks for a secret. When you open a PR, report completed with prUrl and the customer messages: customerUpdateMessage goes to the customer right away and customerShipMessage when the fix is live, following the project's fix-message settings (left out, Gleap drafts them; feature requests use neither, as upvoters are notified on release). Once a PR is registered, Gleap checks it and sends these messages; by default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms it, or 24 hours after the last answer without a reply). With your PR also pass problem and fix: one to three simple sentences each for the team's Merge card. When the ticket is solved, send howSolved (one paragraph on how). If you cannot fix it, report failed with the reason. Name yourself with agentKind, agentName and device. Address the session with sessionId, or with ticketId to continue or start that ticket's session (the result names the session id). The older phase field still works (status wins). The result says what happened to each customer message, lists the project's fix-message settings and message guidelines, new customer messages, and carries the session file the Gleap plugin reads.",
+        "Report the status of your work on its Gleap coding session. It shows live on the ticket, in the inbox and in the session view; your session owns the ticket until it is solved. Each call is a full snapshot that replaces the last. Report every step change: status working with step investigating, reproduced or fixing, and a one-line message; add customerLine when the step matters to the customer. When you need an answer, report needs_input with question instead of waiting silently. A question for your team (a product decision, an access you need) becomes a decision card on the ticket: send its options, the recommended one, why in one sentence and links; an access request is answered Allow or Not now and never asks for a secret. When you open a PR, report completed with prUrl and the customer messages: customerUpdateMessage goes to the customer right away and customerShipMessage when the fix is live, following the project's fix-message settings (left out, Gleap drafts them; feature requests use neither, as upvoters are notified on release). Once a PR is registered, Gleap checks it and sends these messages; by default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms it, or 24 hours after the last answer without a reply). With your PR also pass problem and fix: one to three simple sentences each for the team's Merge card, and your proof: one screenshot, short recording or two sentences on what you checked (media are file names you shared with share_screenshot). When the ticket is solved, send howSolved (one paragraph on how). If you cannot fix it, report failed with the reason. Name yourself with agentKind, agentName and device. Address the session with sessionId, or with ticketId to continue or start that ticket's session (the result names the session id). The older phase field still works (status wins). The result says what happened to each customer message, lists the project's fix-message settings and message guidelines, new customer messages, and carries the session file the Gleap plugin reads.",
       inputSchema: ReportProgressArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -137,6 +146,7 @@ export const registerProgressTools = (server: McpServer) => {
       howSolved,
       problem,
       fix,
+      proof,
     }): Promise<GleapApiResponse> => {
       // Session-scoped since 2026-08: the retired /tickets/{id}/agent-progress
       // side-table is gone. Reports land on the CloudCodingSession that the
@@ -185,6 +195,7 @@ export const registerProgressTools = (server: McpServer) => {
         howSolved: trimmedOrUndefined(howSolved),
         problem: trimmedOrUndefined(problem),
         fix: trimmedOrUndefined(fix),
+        proof: proof ? { summary: proof.summary.trim(), ...(proof.media?.length ? { media: proof.media.map((m) => m.trim()) } : {}) } : undefined,
       };
       const res = sessionId
         ? await gleapPost(`/gleapcode/sessions/${sessionId}/agent-progress`, report)
@@ -198,6 +209,8 @@ export const registerProgressTools = (server: McpServer) => {
       // What the team asked for in Gleap leads; `hook` is the session file
       // for the Gleap plugin's hooks (contract §8). `stop` and the new
       // customer messages are every tool's (utils/agentSession.ts).
+      const proofLine = proofNoteLine(result?.proof);
+      if (proofLine) steers.push(proofLine);
       const feedback = operatorFeedbackLine(result);
       if (feedback) steers.unshift(feedback);
       const hook = hookLine(result);

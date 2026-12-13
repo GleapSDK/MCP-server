@@ -146,6 +146,19 @@ export const ReportProgressArgs = z.object({
     .describe(
       "When the ticket is solved: one paragraph for your team on how it was solved: the cause, what you changed or what you answered, and how you checked it. Technical, without customer data (names, email addresses, account or order details). It feeds Kai Support's learning, so the next ticket like this one goes faster. Send it once, with your last report (status completed; failed when you hand the ticket back unsolved and know what you found)."
     ),
+  proof: z
+    .object({
+      summary: z.string().min(1).max(400).describe("One or two plain sentences: what you checked and what you saw, or why you could not check it."),
+      media: z
+        .array(z.string().min(1).max(500))
+        .max(6)
+        .optional()
+        .describe("Optional: the file names of screenshots or recordings you shared with share_screenshot in this session."),
+    })
+    .optional()
+    .describe(
+      "With your PR (status completed and prUrl): before you report the pull request, make one proof that the change does what was asked: a screenshot, a short screen recording, or two sentences on what you checked and saw. Pass it here. If you cannot check it, say so in one sentence; that is fine. Whoever merges sees it next to the PR."
+    ),
   phase: z
     .enum(AGENT_PHASES)
     .optional()

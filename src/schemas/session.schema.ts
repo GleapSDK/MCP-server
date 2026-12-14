@@ -68,7 +68,7 @@ export const WrapUpArgs = z.object({
           .enum(WRAP_UP_ACTIONS)
           .optional()
           .describe(
-            "merge_pr | open_pr | review_changes (need the session's open PR), open_preview (needs a running preview). send_customer_update is removed: send customer replies with send_message, as your session's rule for customer messages says.",
+            "merge_pr | open_pr | review_changes (need the session's open PR), open_preview (needs a running preview). send_customer_update is removed: what the customer should hear goes into customerLine on report_progress, and Operator writes to them.",
           ),
         message: z
           .string()

@@ -181,16 +181,17 @@ describe('API key headers', () => {
     await client.close();
   });
 
-  test("the instructions match the Server's code-fix rule: such a session never writes to the customer", async () => {
+  test("the instructions match the Server's rule: a coding session never writes to the customer, Operator does", async () => {
     const client = await connect(apiKeyHeaders());
     const instructions = client.getInstructions() ?? '';
     await client.close();
     assert.doesNotMatch(instructions, /never refuses your writes/);
-    // A session started from a ticket's code fix reports and drafts; Kai tells the customer.
-    assert.match(instructions, /code fix[^\n]*never send(s)? (anything )?to the customer/i);
-    assert.match(instructions, /customerUpdateMessage/);
-    // A person's own AI client working a ticket outside a code fix still asks its operator, then sends.
-    assert.match(instructions, /ask your operator[^\n]*send_message/i);
+    // Every coding session, a code fix Gleap started or a person's own app: Gleap refuses its customer reply.
+    assert.match(instructions, /coding agent never writes to the customer/i);
+    assert.match(instructions, /customerLine[^\n]*Operator/);
+    assert.doesNotMatch(instructions, /send what they approved with send_message/);
+    // The fix messages are not sent any more: Operator tells the customer about the PR and the release.
+    assert.match(instructions, /pass no customerUpdateMessage or customerShipMessage/);
   });
 
   test('concurrent clients each get their own project, never another one', async () => {

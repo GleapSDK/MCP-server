@@ -156,7 +156,7 @@ export const wrapUpProblem = (
     // Removed (Hard tickets, SPEC §6/§8): it put a draft in the ticket composer. Kept in the
     // schema for one release so an older workflow gets this answer, not a schema error.
     if (a.action === "send_customer_update") {
-      return `actions[${i}] send_customer_update was removed: Gleap no longer stages replies in the ticket composer. Ask your operator in your own conversation, then send the approved text with send_message.`;
+      return `actions[${i}] send_customer_update was removed: a coding agent never writes to the customer. Put what the customer should hear into customerLine on report_progress; Operator writes to them.`;
     }
   }
   return null;

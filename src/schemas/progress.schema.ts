@@ -89,7 +89,7 @@ export const ReportProgressArgs = z.object({
       ...questionFields,
       audience: z
         .enum(QUESTION_AUDIENCES)
-        .describe("team: your team decides; ask the person running you as well. customer: only the customer can answer; once your operator agrees, ask the customer with send_message yourself and report needs_input while you wait for the reply."),
+        .describe("team: your team decides; ask the person running you as well. customer: only the customer can answer; Gleap wakes Operator, which asks them (you never write to the customer). Their answer arrives as a new customer message (in a code fix, as a note from Operator)."),
     })
     .optional()
     .describe(
@@ -107,14 +107,14 @@ export const ReportProgressArgs = z.object({
     .max(300)
     .optional()
     .describe(
-      "One sentence the customer may read, when the step matters to them (you reproduced the problem, a fix is being tested). In the customer's language, plain text, no internal details (file paths, code, branch names). It is status, not a message: Gleap shows it where the customer asks \"any update?\". To tell the customer something, send it with send_message, as your session's rule for customer messages says. With a PR, customerUpdateMessage and customerShipMessage take its place."
+      "What the customer should hear, in one sentence: their language, plain text, no internal details (file paths, code, branch names), no dates. It is how a coding agent tells the customer anything (it never sends them a message itself): Gleap wakes Operator with each new line, and Operator writes the customer one short message in its own words under the workspace's rules. Set it only when there is something new for them and never repeat it; Operator tells them about the pull request and the release itself. In a code fix Gleap started, it is the fix's status, which Operator reads."
     ),
   prUrl: z
     .string()
     .url()
     .optional()
     .describe(
-      "Pull-request URL: pass it with status completed when you opened a PR. Registering it lets Gleap check the PR and send your customer messages (customerUpdateMessage right away, customerShipMessage once the fix is live). By default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms the fix, or 24 hours after the last answer with no customer message). A customer reply reopens it. A feature request moves to Done at the merge."
+      "Pull-request URL: pass it with status completed when you opened a PR. Registering it lets Gleap check the PR; Operator tells the customer when it opens and when the fix is live, by the workspace's settings. By default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms the fix, or 24 hours after the last answer with no customer message). A customer reply reopens it. A feature request moves to Done at the merge."
     ),
   agentKind: z
     .enum(AGENT_KINDS)
@@ -136,14 +136,14 @@ export const ReportProgressArgs = z.object({
     .max(2000)
     .optional()
     .describe(
-      "Customer message sent right away when your PR is registered; pass it with your PR (status completed and prUrl), together with customerShipMessage (tickets only; feature requests pass neither, Gleap notifies the upvoters). Say the fix is built, is now being reviewed and deployed, and that we will update them. Write it in the customer's language: short, plain text (no markdown), no internal details, file paths or code. There is no approval step: Gleap sends it to the customer from the teammate who started this session (a project can switch this off; the result then says it was skipped). Do not also send it with send_message."
+      "Not sent any more: Operator tells the customer when your PR opens, by the workspace's settings. Pass nothing; it stays only so an older workflow gets no schema error."
     ),
   customerShipMessage: z
     .string()
     .max(2000)
     .optional()
     .describe(
-      "Customer message for when the fix is live, written now; pass it with your PR, together with customerUpdateMessage. Gleap keeps it on the ticket as a scheduled message the team can edit, and sends it when the fix is live by the project's post-merge setting: a set delay after the production merge, or when a teammate confirms it is live. Some projects send no 'it's live' message; the result says so. Write it in the customer's language: short, plain text (no markdown), no internal details; include any step they must take (refresh, update). For an SDK or app repository the fix reaches them in the next release: say that, and that they need to update. There is no approval step. Passing it again replaces the stored text until it is sent. Never send your own 'it's fixed' or 'it's live' message."
+      "Not sent any more: Operator tells the customer when the fix is live, by the workspace's settings. Pass nothing, and never write your own 'it's fixed' or 'it's live' message."
     ),
   problem: z
     .string()

@@ -411,8 +411,20 @@ app.get("/health", (_req, res) => {
 
 // Claude's connector directory shows the server URL's favicon; without one it draws a letter.
 // public/ sits next to src/ and build/, so the same relative path works in tests and production.
-const FAVICON = readFileSync(new URL("../public/favicon.ico", import.meta.url));
+const readFavicon = (): Buffer | null => {
+  try {
+    return readFileSync(new URL("../public/favicon.ico", import.meta.url));
+  } catch {
+    // A cosmetic file must never stop the server: without it the route answers 404.
+    return null;
+  }
+};
+const FAVICON = readFavicon();
 app.get("/favicon.ico", (_req, res) => {
+  if (!FAVICON) {
+    res.sendStatus(404);
+    return;
+  }
   res.type("image/x-icon").set("Cache-Control", "public, max-age=86400").send(FAVICON);
 });
 

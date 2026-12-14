@@ -18,7 +18,8 @@
     "quality": "node tools/quality/check.mjs --base origin/main"
   },
   "files": [
-    "build"
+    "build",
+    "public"
   ],
   "repository": {
     "type": "git",

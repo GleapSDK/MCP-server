@@ -9,6 +9,7 @@ import type { OAuthMetadata } from "@modelcontextprotocol/sdk/shared/auth.js";
 import cors from "cors";
 import "dotenv/config";
 import express from "express";
+import { readFileSync } from "node:fs";
 import { createGleapOAuthProvider } from "./auth/gleapOAuthProvider.js";
 import { withRootResourceMetadata } from "./auth/rootResourceMetadata.js";
 import {
@@ -412,6 +413,25 @@ app.all(MCP_PATH, async (req, res, next) => {
 // -------- Health check --------
 app.get("/health", (_req, res) => {
   res.json({ status: "ok", version: "0.1.0" });
+});
+
+// Claude's connector directory shows the server URL's favicon; without one it draws a letter.
+// public/ sits next to src/ and build/, so the same relative path works in tests and production.
+const readFavicon = (): Buffer | null => {
+  try {
+    return readFileSync(new URL("../public/favicon.ico", import.meta.url));
+  } catch {
+    // A cosmetic file must never stop the server: without it the route answers 404.
+    return null;
+  }
+};
+const FAVICON = readFavicon();
+app.get("/favicon.ico", (_req, res) => {
+  if (!FAVICON) {
+    res.sendStatus(404);
+    return;
+  }
+  res.type("image/x-icon").set("Cache-Control", "public, max-age=86400").send(FAVICON);
 });
 
 app.get("/", (req, res) => {

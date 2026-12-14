@@ -148,16 +148,19 @@ export const ReportProgressArgs = z.object({
     ),
   proof: z
     .object({
-      summary: z.string().min(1).max(400).describe("One or two plain sentences: what you checked and what you saw, or why you could not check it."),
+      did: z.string().min(1).max(400).describe('What you did in the running product, in one or two plain sentences ("Added SPRING20 to a cart of $80.00 and opened checkout.").'),
+      saw: z.string().min(1).max(400).describe('What you saw, before and after ("The total is $64.00. Before the fix it stayed at $80.00.").'),
+      notChecked: z.string().min(1).max(400).optional().describe("What you did not check, in one sentence."),
+      noMediaReason: z.string().min(1).max(400).optional().describe("Only without a screenshot or recording: why you could not check it in the product."),
       media: z
         .array(z.string().min(1).max(500))
         .max(6)
         .optional()
-        .describe("Optional: the file names of screenshots or recordings you shared with share_screenshot in this session."),
+        .describe("The file names of the screenshots or recordings you shared with share_screenshot in this session (compare_with adds the before shot)."),
     })
     .optional()
     .describe(
-      "With your PR (status completed and prUrl): before you report the pull request, make one proof that the change does what was asked: a screenshot, a short screen recording, or two sentences on what you checked and saw. Pass it here. If you cannot check it, say so in one sentence; that is fine. Whoever merges sees it next to the PR."
+      'With your PR (status completed and prUrl): before you report the pull request, check the change in the running product and pass what you did there and what you saw, before and after, with a screenshot or a short recording you shared with share_screenshot. "The tests pass" is no proof: the checks say that. If you could not check it in the product, give the reason in noMediaReason and still say what you did and saw. Whoever merges sees it next to the PR.'
     ),
   phase: z
     .enum(AGENT_PHASES)

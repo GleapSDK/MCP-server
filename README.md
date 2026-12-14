@@ -107,9 +107,9 @@ Without a session id nothing changes: no header, no extra lines.
 | `get_contacts` | Filter contacts by email, name, company |
 | `get_contact` | Get a specific contact by ID |
 | `create_contact` | Create a new contact |
-| `get_companies` | List/search the project's companies (organisations) |
+| `get_companies` | List/search the project's companies (organisations), with each one's account owner |
 | `get_company` | Get a company by its external companyId, incl. custom data |
-| `update_company` | Create or update a company (name, plan, value, custom data) |
+| `update_company` | Create or update a company (name, plan, value, custom data, account owner) |
 | `get_pipelines` | List CRM pipelines with their stages |
 | `get_pipeline` | Get a pipeline incl. stages and fields (fieldIds for entry values) |
 | `get_pipeline_stats` | Per-stage counts and field aggregations (e.g. sum of deal values per stage) plus pipeline totals |

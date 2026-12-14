@@ -397,6 +397,8 @@ export const slimCompany = (company: any): Record<string, unknown> => {
     plan: company.plan ?? null,
     value: company.value ?? null,
     domain: company.domain ?? null,
+    owner: company.owner ?? null,
+    ownerEmail: company.ownerEmail ?? null,
     lastSeenAt: company.lastSeenAt ?? null,
     createdAt: company.createdAt ?? null,
     // `customData` and `address` are dropped here — fetch via `get_company`.

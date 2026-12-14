@@ -92,6 +92,14 @@ describe('HTTP', () => {
     assert.equal((await response.json()).status, 'ok');
   });
 
+  test('GET /favicon.ico answers the Gleap icon without credentials, for directory listings that show the server favicon', async () => {
+    const response = await fetch(`${app.origin}/favicon.ico`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type') ?? '', /^image\//);
+    const icon = new Uint8Array(await response.arrayBuffer());
+    assert.deepEqual([...icon.subarray(0, 4)], [0, 0, 1, 0], 'an ICO file starts with 00 00 01 00');
+  });
+
   test('a request without credentials gets 401 and where to sign in', async () => {
     const response = await post(LIST_TOOLS);
     assert.equal(response.status, 401);

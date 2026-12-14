@@ -16,6 +16,41 @@ export const QUESTION_AUDIENCES = ["customer", "team"] as const;
 export const AGENT_KINDS = ["claude_code", "codex", "cursor", "antigravity", "other"] as const;
 export const AGENT_PHASES = ["investigating", "reproduced", "fixing", "pr_opened", "blocked", "done"] as const;
 
+const questionFields = {
+  kind: z
+    .enum(QUESTION_KINDS)
+    .describe(
+      "question (an open question), approval (a go-ahead, e.g. for your plan), auth (an access you lack: answered Allow or Not now; never ask for a secret), choice (pick one of options).",
+    ),
+  prompt: z
+    .string()
+    .min(1)
+    .max(500)
+    .describe("The question itself, short: about 80 characters, so it fits two lines on the card. The reasons go in why."),
+  options: z
+    .array(z.string().min(1).max(120))
+    .max(6)
+    .optional()
+    .describe("The answers to pick from (choice, approval), two or three labels of a few words. An access request (auth) without options is answered Allow or Not now."),
+  descriptions: z
+    .array(z.string().max(300))
+    .max(6)
+    .optional()
+    .describe("One line per option, in the same order: what happens when the team picks it."),
+  recommended: z
+    .string()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("The one of options you recommend, as its exact label."),
+  why: z.string().min(1).max(300).optional().describe("One sentence: why you ask, and why you recommend your pick."),
+  links: z
+    .array(z.string().min(1).max(300))
+    .max(6)
+    .optional()
+    .describe("What the decision rests on: URLs or file:line references, at most six."),
+};
+
 export const ReportProgressArgs = z.object({
   sessionId: z
     .string()
@@ -51,36 +86,21 @@ export const ReportProgressArgs = z.object({
     ),
   question: z
     .object({
-      kind: z
-        .enum(QUESTION_KINDS)
-        .describe(
-          "question (an open question), approval (a go-ahead, e.g. for your plan), auth (an access you lack: answered Allow or Not now; never ask for a secret), choice (pick one of options).",
-        ),
-      prompt: z.string().min(1).max(500).describe("The question in one or two sentences, answerable without reading your session."),
-      options: z
-        .array(z.string().min(1).max(120))
-        .max(6)
-        .optional()
-        .describe("The answers to pick from (choice, approval), two or three short ones. An access request (auth) without options is answered Allow or Not now."),
-      recommended: z
-        .string()
-        .min(1)
-        .max(120)
-        .optional()
-        .describe("The one of options you recommend, as its exact label."),
-      why: z.string().min(1).max(300).optional().describe("Why you recommend it, in one sentence."),
-      links: z
-        .array(z.string().min(1).max(300))
-        .max(6)
-        .optional()
-        .describe("What the decision rests on: URLs or file:line references, at most six."),
+      ...questionFields,
       audience: z
         .enum(QUESTION_AUDIENCES)
         .describe("team: your team decides; ask the person running you as well. customer: only the customer can answer; once your operator agrees, ask the customer with send_message yourself and report needs_input while you wait for the reply."),
     })
     .optional()
     .describe(
-      "With status needs_input: what you wait on, shown on the ticket instead of a silent wait. A question for the team becomes a decision card on the ticket: for a product decision or an access request send options, recommended, why and links.",
+      "With status needs_input: what you wait on, shown on the ticket instead of a silent wait. A question for the team becomes a decision card on the ticket: a short prompt, why in one sentence, options with one line each on what happens (descriptions), recommended and links.",
+    ),
+  moreQuestions: z
+    .array(z.object(questionFields))
+    .max(3)
+    .optional()
+    .describe(
+      "With a question for the team: up to three more questions you need answered at the same time. The card asks them one after the other and you get all answers together, each with its question.",
     ),
   customerLine: z
     .string()

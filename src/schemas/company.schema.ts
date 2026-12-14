@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { objectId } from "./outbound.schema.js";
 
 export const GetCompaniesArgs = z.object({
   search: z
@@ -59,5 +60,19 @@ export const UpdateCompanyArgs = z.object({
     .optional()
     .describe(
       "Arbitrary key/value pairs stored on the company (up to 100 primitive values). Merged into the existing custom data rather than replaced.",
+    ),
+  owner: objectId
+    .nullable()
+    .optional()
+    .describe(
+      "Account owner by user id: the `id` of a teammate from get_users. null removes the owner. Pass owner or ownerEmail, not both.",
+    ),
+  ownerEmail: z
+    .string()
+    .max(320)
+    .nullable()
+    .optional()
+    .describe(
+      "Account owner by email: the email address of a teammate from get_users. null removes the owner. Pass owner or ownerEmail, not both.",
     ),
 });

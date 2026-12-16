@@ -22,6 +22,10 @@ const STATIC_TRANSLATIONS_HELP =
   `change one text and language at a time, e.g. ${STATIC_TRANSLATIONS_EXAMPLE}, text null resets it to Gleap's, never the whole table; ` +
   "placeholders in single braces as Gleap's text has them ({name}), locked texts only reset";
 
+/** Macros list a preview only: a copy made from it loses formatting and languages. */
+const MACRO_COPY_HELP =
+  "before you copy or rewrite a macro, read it through get_settings with `ids` for its full `content`, and send that `content` back through update_settings (unchanged for a copy), never the preview and never `text` and `content` together";
+
 /** The pages and their main keys, for the descriptions (the API's list is the full truth). */
 const PAGES_HELP =
   "Pages (key: main fields): " +
@@ -37,7 +41,7 @@ const PAGES_HELP =
   "email-settings (disableEmailFallback, flowConfig.ccAllRecipients, relayParticipantReplies, botReplyScope, emailFloodProtection); " +
   "tags (feedbackTags, contactTags, contentTags); tasks (defaultTeamId, dueMs, escalation, safetyNet); ai-assist (autoTags, generateAiTitle, contactMemory.enabled, contentSuggestions.mode …); " +
   "portal-general, portal-security, portal-seo (flowConfig.* of the feedback portal); developer (flowConfig.enableNetworkLogs, enableWebReplays, capture …). " +
-  "Pages of items (op create|update|delete): project-teams (name, members as ids or emails, assignmentMethod …), macros (title, text, isPublic …), attributes (label, type, fieldId, targetSource …), helpcenter-sites (name, aiUse, access, config; the default site's id is 'default'), webhooks (name, url, enabled, events, headers, filters). " +
+  "Pages of items (op create|update|delete): project-teams (name, members as ids or emails, assignmentMethod …), macros (title, text for a plain reply or content for the rich one, isPublic …; " + MACRO_COPY_HELP + "), attributes (label, type, fieldId, targetSource …), helpcenter-sites (name, aiUse, access, config; the default site's id is 'default'), webhooks (name, url, enabled, events, headers, filters). " +
   "Not changed here: SSO, the sending domain, channels, apps, API keys, push credentials, users and invites.";
 
 /** Customer-identity settings every change of which needs the person's explicit yes (one line each, for the descriptions). */
@@ -70,7 +74,7 @@ export const registerSettingsTools = (server: McpServer) => {
     {
       title: "Get Settings",
       description:
-        "Current values of a settings page (`page`) or of named setting keys (`keys`). Pages of items (teams, macros, help center sites, webhooks) list their items with ids. Secrets show only whether they are set ({ set: true }). Read a value before you change it, so lists and objects go back whole with only the change made. " +
+        "Current values of a settings page (`page`) or of named setting keys (`keys`). Pages of items (teams, macros, attributes, boards, help center sites, webhooks) list their items with ids and the `total`; when the answer has `nextSkip`, there are more: call again with `skip` set to it. Macros list only a plain text preview (textCut: true = it goes on): " + MACRO_COPY_HELP + ". Secrets show only whether they are set ({ set: true }). Read a value before you change it, so lists and objects go back whole with only the change made. " +
         "Static translations (Gleap's widget, email and survey texts) show one language (`locale`, the primary one when left out): the project's own wording, or the texts named in `texts` or found by `search` (use it to find a text's key), each with Gleap's text and its status; at most 25 rows. `locale`, `texts` or `search` alone read that page.",
       inputSchema: GetSettingsArgs.shape,
       annotations: READ,
@@ -90,6 +94,9 @@ export const registerSettingsTools = (server: McpServer) => {
           ...(page ? { page } : {}),
           ...(args.keys?.length ? { keys: args.keys.join(",") } : {}),
           ...textsQuery,
+          ...(args.skip !== undefined ? { skip: args.skip } : {}),
+          ...(args.limit !== undefined ? { limit: args.limit } : {}),
+          ...(args.ids?.length ? { ids: args.ids.join(",") } : {}),
         },
       });
     },
@@ -100,7 +107,7 @@ export const registerSettingsTools = (server: McpServer) => {
     {
       title: "Update Settings",
       description:
-        "Change project settings with the connected person's rights, through the dashboard's own saves. A field change is { key, value }; an item change is { page, op: create|update|delete, id, values }. Returns what changed (before → after) and what was refused and why. Risky changes do not run without `confirmed: true`: the first call lists them in needsConfirmation and changes nothing; ask the person, and only after their explicit yes call again with confirmed: true. Risky: " + RISKY_SETTINGS_HELP + " Also inbound email off, SSO, deleting a team, macro, site or webhook. Examples: {key:'flowConfig.color', value:'#2142E7'}; " + STATIC_TRANSLATIONS_EXAMPLE + " (one text in one language; text null resets it to Gleap's); {key:'flowConfig.openingTimes', value:[{day:'Weekdays', openingTime:'09:00', closingTime:'17:00'}]}; {page:'project-teams', op:'create', values:{name:'Billing', members:['anna@acme.com']}}.",
+        "Change project settings with the connected person's rights, through the dashboard's own saves. A field change is { key, value }; an item change is { page, op: create|update|delete, id, values }. Returns what changed (before → after) and what was refused and why. Macros: " + MACRO_COPY_HELP + ". Risky changes do not run without `confirmed: true`: the first call lists them in needsConfirmation and changes nothing; ask the person, and only after their explicit yes call again with confirmed: true. Risky: " + RISKY_SETTINGS_HELP + " Also inbound email off, SSO, deleting a team, macro, site or webhook. Examples: {key:'flowConfig.color', value:'#2142E7'}; " + STATIC_TRANSLATIONS_EXAMPLE + " (one text in one language; text null resets it to Gleap's); {key:'flowConfig.openingTimes', value:[{day:'Weekdays', openingTime:'09:00', closingTime:'17:00'}]}; {page:'project-teams', op:'create', values:{name:'Billing', members:['anna@acme.com']}}.",
       inputSchema: UpdateSettingsArgs.shape,
       annotations: WRITE,
     },

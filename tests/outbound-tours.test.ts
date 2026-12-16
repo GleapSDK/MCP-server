@@ -4,7 +4,7 @@
 // popup, joined indicator and sender. Settings of the other kind of tour are refused before anything is sent.
 import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
-import axios from "axios";
+import axios, { AxiosError } from "axios";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -40,7 +40,7 @@ beforeEach(() => {
     sent.push({ method, url, body, timeout: config.timeout ?? 0 });
     const reply = (data: unknown) => ({ data, status: 200, statusText: "OK", headers: {}, config });
     if (failWrites && method !== "get") {
-      throw Object.assign(new Error("timeout of 15000ms exceeded"), { code: "ECONNABORTED", isAxiosError: true, config, request: {} });
+      throw new AxiosError("timeout of 90000ms exceeded", "ECONNABORTED", config, {});
     }
     if (method === "post") {
       stored = { ...body, _id: TOUR_ID, type: "TOUR" };

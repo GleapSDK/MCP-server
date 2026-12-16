@@ -214,12 +214,13 @@ export const productTourContent = z.object({
     selector: z.string().trim().min(1).optional().describe("CSS selector of the element (pointer). Use stable ones (#id, [data-testid=...]); check them in the tour builder."),
     message: localizedRich,
     advance: z.enum(["BUTTON", "CLICK", "INTERACTION"]).optional().describe(
-      "pointer: Next button (default), click on the element, or any interaction (classic tours only). In a co-browse tour CLICK means the guide clicks the element itself.",
+      "pointer: Next button (default), click on the element, or any interaction (classic tours only). " +
+      "In a co-browse tour there is no Next button: BUTTON moves on by itself after the step is read, CLICK has the guide click the element.",
     ),
     url: z.string().optional().describe("Page the step's element is on."),
   }).strict()).min(1).max(30).optional().describe("Replaces all steps. Tours run in the JavaScript SDK only."),
   startUrl: z.string().optional().describe("Page the tour starts on."),
-  sender: sender.optional().describe("User ID of the teammate shown on each step (get_users)."),
+  sender: sender.optional().describe("Classic tours only: user ID of the teammate shown on each step (get_users)."),
   allowClose: z.boolean().optional().describe("Users may close the tour."),
   backButton: z.boolean().optional().describe("Classic tours only: a Back button on each step."),
   playVoice: z.boolean().optional().describe("Co-browse tours only: read each step aloud (default on). Gleap makes the clips when the tour is saved."),
@@ -231,11 +232,6 @@ export const productTourContent = z.object({
   ),
 }).strict();
 
-/** The productTour settings each kind of tour does not have: the SDK ignores them there. */
-export const TOUR_FIELDS_NOT_ON = {
-  product_tour: ["playVoice", "voice", "gradient", "showUnmuteModal", "joinedIndicatorPosition"],
-  cobrowse_tour: ["backButton"],
-} as const;
 
 export const tooltipContent = z.object({
   tooltips: z.array(z.object({

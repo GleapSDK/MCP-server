@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { CONTENT_BLOCK_OF, CreateOutboundDraftArgs, TOUR_FIELDS_NOT_ON, UpdateOutboundContentArgs } from "../schemas/outbound.schema.js";
+import { CONTENT_BLOCK_OF, CreateOutboundDraftArgs, UpdateOutboundContentArgs } from "../schemas/outbound.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { gleapGetData, gleapPost, gleapPut, validationErrorResponse, wrapResponse } from "../utils/api.js";
 import {
@@ -17,6 +17,13 @@ type Blocks = Omit<CreateArgs, "type" | "name">;
 const fail = (message: string): GleapApiResponse => ({ ...validationErrorResponse(message), isError: true });
 const apiFailed = (response: GleapApiResponse) => response.isError || response.structuredContent?.error === true;
 const isObjectId = (value: string) => /^[a-fA-F0-9]{24}$/.test(value);
+
+// Saving a co-browse tour makes its voice clips in the same request, one step after another.
+const COBROWSE_WRITE_TIMEOUT_MS = 90_000;
+const isCobrowseTour = (type: string) => OUTBOUND_TYPES[type] === OUTBOUND_TYPES.cobrowse_tour;
+const writeTimeout = (type: string) => (isCobrowseTour(type) ? { timeoutMs: COBROWSE_WRITE_TIMEOUT_MS } : undefined);
+const COBROWSE_SAVE_FAILED =
+  "Gleap may still be saving this co-browse tour (it makes a voice clip per step). Check list_outbound_messages with type cobrowse_tour before you try again.";
 
 /** What the dashboard's "New <type>" writes, minus the trigger: targeting is a separate, explicit step. */
 const baseDocument = (type: string, name: string): Doc => {
@@ -38,6 +45,7 @@ const baseDocument = (type: string, name: string): Doc => {
     case "push": return { ...common, type: "PUSH", actionType: "notification", sound: true };
     case "product_tour": return {
       ...common, type: "TOUR", actionType: "tours", sound: false,
+      // gradient: the dashboard's "Blank product tour" stores it too, though only co-browse tours show a glow.
       config: { steps: [], type: "tour", allowClose: true, backButton: true, gradient: true },
     };
     case "cobrowse_tour": return {
@@ -80,13 +88,13 @@ type StepAdvance = NonNullable<NonNullable<TourInput["steps"]>[number]["advance"
 /** Per kind of tour: the productTour settings it does not have (the SDK ignores them there) and how its steps advance. */
 const TOUR_RULES: Record<string, { notOn: readonly (keyof TourInput)[]; why: string; advances: readonly StepAdvance[] }> = {
   product_tour: {
-    notOn: TOUR_FIELDS_NOT_ON.product_tour,
+    notOn: ["playVoice", "voice", "gradient", "showUnmuteModal", "joinedIndicatorPosition"],
     why: "only co-browse tours have these (a classic tour has no voice or glow). Use type cobrowse_tour for a tour with them.",
     advances: ["BUTTON", "CLICK", "INTERACTION"],
   },
   cobrowse_tour: {
-    notOn: TOUR_FIELDS_NOT_ON.cobrowse_tour,
-    why: "only classic product tours have this. Leave it out for a co-browse tour.",
+    notOn: ["backButton", "sender"],
+    why: "only classic product tours have these (a co-browse tour shows no back button or teammate). Leave them out for a co-browse tour.",
     advances: ["BUTTON", "CLICK"],
   },
 };
@@ -191,6 +199,10 @@ async function resolveButtons(blocks: Blocks): Promise<GleapApiResponse | null> 
   return null;
 }
 
+const savedFailed = (type: string, saved: GleapApiResponse): GleapApiResponse => (isCobrowseTour(type)
+  ? { ...saved, isError: true, content: [...saved.content, { type: "text", text: COBROWSE_SAVE_FAILED }] }
+  : { ...saved, isError: true });
+
 const result = async (info: OutboundTypeInfo, doc: Doc, nextStep: string) => {
   const survey = info.type === "SURVEY" ? await loadSurveyForm(doc) : {};
   return wrapResponse({
@@ -233,8 +245,8 @@ export function registerOutboundContentTools(server: McpServer) {
     const base = baseDocument(type, name);
     const body = { ...base, ...outboundChanges(blocks, base) };
 
-    const saved = await gleapPost(info.path, body);
-    if (apiFailed(saved)) return { ...saved, isError: true };
+    const saved = await gleapPost(info.path, body, writeTimeout(type));
+    if (apiFailed(saved)) return savedFailed(type, saved);
     const doc = saved.structuredContent as Doc;
     if (!doc || doc.type !== info.type || doc.status === "live") {
       return { ...saved, isError: true, content: [...saved.content, { type: "text", text: "Could not verify the saved draft. Inspect it in Gleap before retrying." }] };
@@ -279,8 +291,8 @@ export function registerOutboundContentTools(server: McpServer) {
     const changes = { ...outboundChanges(blocks, loaded.doc), ...(name ? { name } : {}) };
     let doc = loaded.doc;
     if (Object.keys(changes).length > 0) {
-      const saved = await gleapPut(`${info.path}/${id}`, changes);
-      if (apiFailed(saved)) return { ...saved, isError: true };
+      const saved = await gleapPut(`${info.path}/${id}`, changes, writeTimeout(type));
+      if (apiFailed(saved)) return savedFailed(type, saved);
       doc = saved.structuredContent as Doc;
       if (!doc || doc.type !== info.type || doc.status === "live") {
         return { ...saved, isError: true, content: [...saved.content, { type: "text", text: "Could not verify the saved item. Read it with get_outbound_message before retrying." }] };

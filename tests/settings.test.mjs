@@ -14,6 +14,9 @@ const registry = { registerTool(name, config, handler) { tools.set(name, { confi
 applySessionScopePolicy(registry);
 registerSettingsTools(registry);
 
+const MACRO_A = 'a'.repeat(24);
+const MACRO_B = 'b'.repeat(24);
+
 let requests;
 beforeEach(() => {
   requests = [];
@@ -58,6 +61,31 @@ test('the texts parameters are bounded', () => {
   assert.equal(GetSettingsArgs.safeParse({ locale: 'x'.repeat(36) }).success, false);
   assert.equal(GetSettingsArgs.safeParse({ texts: ['k'.repeat(81)] }).success, false);
   assert.equal(GetSettingsArgs.safeParse({ page: 'static-translations', locale: 'zh-Hant', texts: ['newConversation'], search: 'new' }).success, true);
+});
+
+test('a page of items is read in pages: skip and limit go to the API', async () => {
+  const result = await call('get_settings', { page: 'macros', skip: 200, limit: 100 });
+  assert.equal(result.isError, undefined);
+  await call('get_settings', { page: 'macros', skip: 0 });
+  assert.deepEqual(requests.map(r => r.params), [{ page: 'macros', skip: 200, limit: 100 }, { page: 'macros', skip: 0 }]);
+});
+
+test('macros are read with their full content by ids, sent comma-separated', async () => {
+  const result = await call('get_settings', { page: 'macros', ids: [MACRO_A, MACRO_B] });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(requests.map(r => [r.method, r.url]), [['get', 'https://gleap-api.invalid/v3/settings']]);
+  assert.deepEqual(requests[0].params, { page: 'macros', ids: `${MACRO_A},${MACRO_B}` });
+});
+
+test('skip, limit and ids are bounded', () => {
+  const accepts = args => GetSettingsArgs.safeParse({ page: 'macros', ...args }).success;
+  const ids = count => Array.from({ length: count }, (_, index) => index.toString(16).padStart(24, '0'));
+  for (const skip of [-1, 1.5, '1']) assert.equal(accepts({ skip }), false, `skip ${skip}`);
+  for (const limit of [0, 501, 1.5]) assert.equal(accepts({ limit }), false, `limit ${limit}`);
+  assert.equal(accepts({ ids: ids(26) }), false);
+  assert.equal(accepts({ ids: [`${MACRO_A},${MACRO_B}`] }), false);
+  assert.equal(accepts({ skip: 0, limit: 1, ids: ids(25) }), true);
+  assert.equal(accepts({ limit: 500 }), true);
 });
 
 test('the descriptions show how to read and change one text in one language', () => {

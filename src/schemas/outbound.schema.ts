@@ -4,7 +4,7 @@ import { OUTBOUND_TYPE_KEYS, PAGE_MATCHES } from "../utils/outboundRules.js";
 export const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/);
 
 export const outboundType = z.enum(OUTBOUND_TYPE_KEYS).describe(
-  "survey, chat_message (in-app chat message), banner, modal (info card), checklist, product_tour, tooltip, news, email, push, whatsapp.",
+  "survey, chat_message (in-app chat message), banner, modal (info card), checklist, product_tour (classic tour), cobrowse_tour (guided tour with a voice), tooltip, news, email, push, whatsapp.",
 );
 export const outboundId = objectId.describe("The item's Gleap ID.");
 
@@ -206,18 +206,36 @@ export const pushContent = z.object({
   message: localizedRich.optional().describe("Sent as plain text."),
 }).strict();
 
+const TOUR_VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer"] as const;
+
 export const productTourContent = z.object({
   steps: z.array(z.object({
     kind: z.enum(["post", "pointer"]).describe("post = centered card; pointer = points at the element matching selector."),
     selector: z.string().trim().min(1).optional().describe("CSS selector of the element (pointer). Use stable ones (#id, [data-testid=...]); check them in the tour builder."),
     message: localizedRich,
-    advance: z.enum(["BUTTON", "CLICK", "INTERACTION"]).optional().describe("pointer: Next button (default), click on the element, or any interaction."),
+    advance: z.enum(["BUTTON", "CLICK", "INTERACTION"]).optional().describe(
+      "pointer: Next button (default), click on the element, or any interaction (classic tours only). In a co-browse tour CLICK means the guide clicks the element itself.",
+    ),
     url: z.string().optional().describe("Page the step's element is on."),
   }).strict()).min(1).max(30).optional().describe("Replaces all steps. Tours run in the JavaScript SDK only."),
   startUrl: z.string().optional().describe("Page the tour starts on."),
-  allowClose: z.boolean().optional(),
-  backButton: z.boolean().optional(),
+  sender: sender.optional().describe("User ID of the teammate shown on each step (get_users)."),
+  allowClose: z.boolean().optional().describe("Users may close the tour."),
+  backButton: z.boolean().optional().describe("Classic tours only: a Back button on each step."),
+  playVoice: z.boolean().optional().describe("Co-browse tours only: read each step aloud (default on). Gleap makes the clips when the tour is saved."),
+  voice: z.enum(TOUR_VOICES).optional().describe("Co-browse tours only: the voice that reads the steps (default nova)."),
+  gradient: z.boolean().optional().describe("Co-browse tours only: a glow around the page while the tour runs."),
+  showUnmuteModal: z.boolean().optional().describe("Co-browse tours only: ask to unmute when the browser blocked the sound."),
+  joinedIndicatorPosition: z.enum(["TOP_LEFT", "TOP_RIGHT", "BOTTOM_LEFT", "BOTTOM_RIGHT"]).optional().describe(
+    "Co-browse tours only: where the guide's 'joined' badge sits (default TOP_RIGHT).",
+  ),
 }).strict();
+
+/** The productTour settings each kind of tour does not have: the SDK ignores them there. */
+export const TOUR_FIELDS_NOT_ON = {
+  product_tour: ["playVoice", "voice", "gradient", "showUnmuteModal", "joinedIndicatorPosition"],
+  cobrowse_tour: ["backButton"],
+} as const;
 
 export const tooltipContent = z.object({
   tooltips: z.array(z.object({
@@ -244,11 +262,11 @@ const contentBlocks = {
 
 export const CONTENT_BLOCK_OF: Record<string, keyof typeof contentBlocks> = {
   survey: "survey", chat_message: "chatMessage", banner: "banner", modal: "modal", checklist: "checklist",
-  push: "push", product_tour: "productTour", tooltip: "tooltip",
+  push: "push", product_tour: "productTour", cobrowse_tour: "productTour", tooltip: "tooltip",
 };
 
 export const CreateOutboundDraftArgs = z.object({
-  type: z.enum(["survey", "chat_message", "banner", "modal", "checklist", "push", "product_tour", "tooltip"]).describe(
+  type: z.enum(["survey", "chat_message", "banner", "modal", "checklist", "push", "product_tour", "cobrowse_tour", "tooltip"]).describe(
     "Emails and news have their own tools (create_newsletter_draft, create_news_draft).",
   ),
   name: z.string().trim().min(1).max(200).describe("Internal name."),
@@ -256,7 +274,7 @@ export const CreateOutboundDraftArgs = z.object({
 }).strict();
 
 export const UpdateOutboundContentArgs = z.object({
-  type: z.enum(["survey", "chat_message", "banner", "modal", "checklist", "push", "product_tour", "tooltip"]),
+  type: z.enum(["survey", "chat_message", "banner", "modal", "checklist", "push", "product_tour", "cobrowse_tour", "tooltip"]),
   id: outboundId,
   name: z.string().trim().min(1).max(200).optional(),
   ...contentBlocks,

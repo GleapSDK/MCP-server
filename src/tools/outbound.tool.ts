@@ -102,7 +102,7 @@ const contentFor = (info: OutboundTypeInfo, doc: Doc, survey?: Doc) => ({
 export function registerOutboundTools(server: McpServer) {
   server.registerTool("list_outbound_messages", {
     title: "List Outbound Messages",
-    description: "List one outbound type (survey, chat_message, banner, modal, checklist, product_tour, tooltip, news, email, push, whatsapp), newest first, with status, delivery mode, trigger and reviewUrl.",
+    description: "List one outbound type (survey, chat_message, banner, modal, checklist, product_tour, cobrowse_tour, tooltip, news, email, push, whatsapp), newest first, with status, delivery mode, trigger and reviewUrl.",
     inputSchema: ListOutboundArgs.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (input: unknown) => {

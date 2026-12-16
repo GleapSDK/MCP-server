@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { CONTENT_BLOCK_OF, CreateOutboundDraftArgs, UpdateOutboundContentArgs } from "../schemas/outbound.schema.js";
+import { CONTENT_BLOCK_OF, CreateOutboundDraftArgs, TOUR_FIELDS_NOT_ON, UpdateOutboundContentArgs } from "../schemas/outbound.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { gleapGetData, gleapPost, gleapPut, validationErrorResponse, wrapResponse } from "../utils/api.js";
 import {
@@ -38,7 +38,11 @@ const baseDocument = (type: string, name: string): Doc => {
     case "push": return { ...common, type: "PUSH", actionType: "notification", sound: true };
     case "product_tour": return {
       ...common, type: "TOUR", actionType: "tours", sound: false,
-      config: { steps: [], type: "tour", playVoice: true, showUnmuteModal: true, voice: "nova" },
+      config: { steps: [], type: "tour", allowClose: true, backButton: true, gradient: true },
+    };
+    case "cobrowse_tour": return {
+      ...common, type: "TOUR", actionType: "tours", sound: false,
+      config: { steps: [], type: "cobrowse", playVoice: true, showUnmuteModal: true, voice: "nova", joinedIndicatorPosition: "TOP_RIGHT" },
     };
     case "tooltip": return { ...common, type: "TOOLTIP", actionType: "tooltip", sound: false, config: { steps: [] } };
     case "survey": return { ...common, type: "SURVEY", format: "survey", data: { backgroundColor: "#444444", linkColor: "#00000099" } };
@@ -67,6 +71,34 @@ const contentProblem = (type: string, blocks: Blocks): string | null => {
   }
   const pointer = (blocks.productTour?.steps ?? []).findIndex((step) => step.kind === "pointer" && !step.selector);
   if (pointer >= 0) return `productTour.steps[${pointer}]: a pointer step needs selector.`;
+  return tourProblem(type, blocks.productTour);
+};
+
+type TourInput = NonNullable<Blocks["productTour"]>;
+type StepAdvance = NonNullable<NonNullable<TourInput["steps"]>[number]["advance"]>;
+
+/** Per kind of tour: the productTour settings it does not have (the SDK ignores them there) and how its steps advance. */
+const TOUR_RULES: Record<string, { notOn: readonly (keyof TourInput)[]; why: string; advances: readonly StepAdvance[] }> = {
+  product_tour: {
+    notOn: TOUR_FIELDS_NOT_ON.product_tour,
+    why: "only co-browse tours have these (a classic tour has no voice or glow). Use type cobrowse_tour for a tour with them.",
+    advances: ["BUTTON", "CLICK", "INTERACTION"],
+  },
+  cobrowse_tour: {
+    notOn: TOUR_FIELDS_NOT_ON.cobrowse_tour,
+    why: "only classic product tours have this. Leave it out for a co-browse tour.",
+    advances: ["BUTTON", "CLICK"],
+  },
+};
+
+/** Why these productTour settings do not fit this kind of tour, or null. */
+const tourProblem = (type: string, tour: Blocks["productTour"]): string | null => {
+  const rules = TOUR_RULES[type];
+  if (!tour || !rules) return null;
+  const foreign = rules.notOn.filter((field) => tour[field] !== undefined);
+  if (foreign.length > 0) return `${foreign.join(", ")}: ${rules.why}`;
+  const step = (tour.steps ?? []).findIndex((s) => s.advance !== undefined && !rules.advances.includes(s.advance));
+  if (step >= 0) return `productTour.steps[${step}]: a step of this tour advances with ${rules.advances.join(" or ")}.`;
   return null;
 };
 
@@ -127,8 +159,12 @@ const outboundChanges = (blocks: Blocks, current: Doc): Doc => {
   }
   if (blocks.productTour) {
     const t = blocks.productTour;
-    setConfig({ steps: t.steps?.map(tourStep), initialURL: t.startUrl, allowClose: t.allowClose, backButton: t.backButton });
+    setConfig({
+      steps: t.steps?.map(tourStep), initialURL: t.startUrl, allowClose: t.allowClose, backButton: t.backButton,
+      playVoice: t.playVoice, voice: t.voice, gradient: t.gradient, showUnmuteModal: t.showUnmuteModal, joinedIndicatorPosition: t.joinedIndicatorPosition,
+    });
     if (t.startUrl) changes.startURL = t.startUrl;
+    if (t.sender) changes.sender = t.sender;
   }
   if (blocks.tooltip?.tooltips) setConfig({ steps: blocks.tooltip.tooltips.map(tooltipStep) });
   if (blocks.survey?.format) changes.format = blocks.survey.format === "full" ? "survey_full" : "survey";
@@ -177,8 +213,9 @@ export function registerOutboundContentTools(server: McpServer) {
   server.registerTool("create_outbound_draft", {
     title: "Create Outbound Draft",
     description:
-      "Create an unpublished chat message, banner, info card (modal), checklist, push notification, product tour or tooltip set, with its content, in the shape the dashboard editor writes. " +
-      "Put the content in the block named after the type (survey, chatMessage, banner, modal, checklist, push, productTour, tooltip). Text fields take plain text per locale. " +
+      "Create an unpublished chat message, banner, info card (modal), checklist, push notification, product tour, co-browse tour or tooltip set, with its content, in the shape the dashboard editor writes. " +
+      "Put the content in the block named after the type (survey, chatMessage, banner, modal, checklist, push, productTour, tooltip); both tour types use productTour. Text fields take plain text per locale. " +
+      "product_tour is a classic tour: silent cards and pointers the user clicks through. cobrowse_tour is a guided tour: a guide moves through the page and reads each step aloud (playVoice, voice), with an optional glow (gradient). " +
       "Nothing is shown to anyone: set who and when with configure_outbound_targeting, then publish_outbound after the operator approves. Returns reviewUrl. Surveys use create_survey / update_survey instead.",
     inputSchema: CreateOutboundDraftArgs.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
@@ -208,7 +245,7 @@ export function registerOutboundContentTools(server: McpServer) {
   server.registerTool("update_outbound_content", {
     title: "Update Outbound Content",
     description:
-      "Change the content of a non-live chat message, banner, info card (modal), checklist, push notification, product tour or tooltip set. Fields you send replace the stored ones (steps, questions and tooltips as a whole list); others stay. " +
+      "Change the content of a non-live chat message, banner, info card (modal), checklist, push notification, product tour, co-browse tour or tooltip set. Fields you send replace the stored ones (steps, questions and tooltips as a whole list); others stay. " +
       "Refuses live items (pause_outbound first). Targeting is changed with configure_outbound_targeting.",
     inputSchema: UpdateOutboundContentArgs.shape,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },

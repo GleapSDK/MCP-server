@@ -294,7 +294,7 @@ export const gleapGetData = async (
 export const gleapPost = async (
   path: string,
   body: unknown,
-  opts?: { params?: Record<string, unknown>; idempotent?: boolean }
+  opts?: { params?: Record<string, unknown>; idempotent?: boolean; timeoutMs?: number }
 ): Promise<GleapApiResponse> => {
   const { apiKey, projectId } = getCredsOrThrow();
   const sentSessionId = writeNamesSession();
@@ -303,7 +303,7 @@ export const gleapPost = async (
       axios.post(`${GLEAP_API_BASE}${path}`, body, {
         params: opts?.params,
         headers: jsonHeaders(apiKey, projectId),
-        timeout,
+        timeout: opts?.timeoutMs ?? timeout,
       }),
     );
     noteAnswer({ path, body: resp.data, sentSessionId });
@@ -313,16 +313,18 @@ export const gleapPost = async (
   }
 };
 
+// quality-allow params: same (path, body, opts) shape as gleapPost; opts is already the named-fields object.
 export const gleapPut = async (
   path: string,
-  body: unknown
+  body: unknown,
+  opts?: { timeoutMs?: number }
 ): Promise<GleapApiResponse> => {
   const { apiKey, projectId } = getCredsOrThrow();
   const sentSessionId = writeNamesSession();
   try {
     const resp = await axios.put(`${GLEAP_API_BASE}${path}`, body, {
       headers: jsonHeaders(apiKey, projectId),
-      timeout: API_TIMEOUT,
+      timeout: opts?.timeoutMs ?? API_TIMEOUT,
     });
     noteAnswer({ path, body: resp.data, sentSessionId });
     return wrapResponse(resp.data);

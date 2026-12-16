@@ -18,6 +18,13 @@ const fail = (message: string): GleapApiResponse => ({ ...validationErrorRespons
 const apiFailed = (response: GleapApiResponse) => response.isError || response.structuredContent?.error === true;
 const isObjectId = (value: string) => /^[a-fA-F0-9]{24}$/.test(value);
 
+// Saving a co-browse tour makes its voice clips in the same request, one step after another.
+const COBROWSE_WRITE_TIMEOUT_MS = 90_000;
+const isCobrowseTour = (type: string) => OUTBOUND_TYPES[type] === OUTBOUND_TYPES.cobrowse_tour;
+const writeTimeout = (type: string) => (isCobrowseTour(type) ? { timeoutMs: COBROWSE_WRITE_TIMEOUT_MS } : undefined);
+const COBROWSE_SAVE_FAILED =
+  "Gleap may still be saving this co-browse tour (it makes a voice clip per step). Check list_outbound_messages with type cobrowse_tour before you try again.";
+
 /** What the dashboard's "New <type>" writes, minus the trigger: targeting is a separate, explicit step. */
 const baseDocument = (type: string, name: string): Doc => {
   const common = { name, status: "draft", trigger: null, frequencyType: "dynamic", frequency: "once", frequencyDays: 0, pageFilterDelay: 0 };
@@ -38,7 +45,12 @@ const baseDocument = (type: string, name: string): Doc => {
     case "push": return { ...common, type: "PUSH", actionType: "notification", sound: true };
     case "product_tour": return {
       ...common, type: "TOUR", actionType: "tours", sound: false,
-      config: { steps: [], type: "tour", playVoice: true, showUnmuteModal: true, voice: "nova" },
+      // gradient: the dashboard's "Blank product tour" stores it too, though only co-browse tours show a glow.
+      config: { steps: [], type: "tour", allowClose: true, backButton: true, gradient: true },
+    };
+    case "cobrowse_tour": return {
+      ...common, type: "TOUR", actionType: "tours", sound: false,
+      config: { steps: [], type: "cobrowse", playVoice: true, showUnmuteModal: true, voice: "nova", joinedIndicatorPosition: "TOP_RIGHT" },
     };
     case "tooltip": return { ...common, type: "TOOLTIP", actionType: "tooltip", sound: false, config: { steps: [] } };
     case "survey": return { ...common, type: "SURVEY", format: "survey", data: { backgroundColor: "#444444", linkColor: "#00000099" } };
@@ -67,6 +79,34 @@ const contentProblem = (type: string, blocks: Blocks): string | null => {
   }
   const pointer = (blocks.productTour?.steps ?? []).findIndex((step) => step.kind === "pointer" && !step.selector);
   if (pointer >= 0) return `productTour.steps[${pointer}]: a pointer step needs selector.`;
+  return tourProblem(type, blocks.productTour);
+};
+
+type TourInput = NonNullable<Blocks["productTour"]>;
+type StepAdvance = NonNullable<NonNullable<TourInput["steps"]>[number]["advance"]>;
+
+/** Per kind of tour: the productTour settings it does not have (the SDK ignores them there) and how its steps advance. */
+const TOUR_RULES: Record<string, { notOn: readonly (keyof TourInput)[]; why: string; advances: readonly StepAdvance[] }> = {
+  product_tour: {
+    notOn: ["playVoice", "voice", "gradient", "showUnmuteModal", "joinedIndicatorPosition"],
+    why: "only co-browse tours have these (a classic tour has no voice or glow). Use type cobrowse_tour for a tour with them.",
+    advances: ["BUTTON", "CLICK", "INTERACTION"],
+  },
+  cobrowse_tour: {
+    notOn: ["backButton", "sender"],
+    why: "only classic product tours have these (a co-browse tour shows no back button or teammate). Leave them out for a co-browse tour.",
+    advances: ["BUTTON", "CLICK"],
+  },
+};
+
+/** Why these productTour settings do not fit this kind of tour, or null. */
+const tourProblem = (type: string, tour: Blocks["productTour"]): string | null => {
+  const rules = TOUR_RULES[type];
+  if (!tour || !rules) return null;
+  const foreign = rules.notOn.filter((field) => tour[field] !== undefined);
+  if (foreign.length > 0) return `${foreign.join(", ")}: ${rules.why}`;
+  const step = (tour.steps ?? []).findIndex((s) => s.advance !== undefined && !rules.advances.includes(s.advance));
+  if (step >= 0) return `productTour.steps[${step}]: a step of this tour advances with ${rules.advances.join(" or ")}.`;
   return null;
 };
 
@@ -127,8 +167,12 @@ const outboundChanges = (blocks: Blocks, current: Doc): Doc => {
   }
   if (blocks.productTour) {
     const t = blocks.productTour;
-    setConfig({ steps: t.steps?.map(tourStep), initialURL: t.startUrl, allowClose: t.allowClose, backButton: t.backButton });
+    setConfig({
+      steps: t.steps?.map(tourStep), initialURL: t.startUrl, allowClose: t.allowClose, backButton: t.backButton,
+      playVoice: t.playVoice, voice: t.voice, gradient: t.gradient, showUnmuteModal: t.showUnmuteModal, joinedIndicatorPosition: t.joinedIndicatorPosition,
+    });
     if (t.startUrl) changes.startURL = t.startUrl;
+    if (t.sender) changes.sender = t.sender;
   }
   if (blocks.tooltip?.tooltips) setConfig({ steps: blocks.tooltip.tooltips.map(tooltipStep) });
   if (blocks.survey?.format) changes.format = blocks.survey.format === "full" ? "survey_full" : "survey";
@@ -155,6 +199,10 @@ async function resolveButtons(blocks: Blocks): Promise<GleapApiResponse | null> 
   return null;
 }
 
+const savedFailed = (type: string, saved: GleapApiResponse): GleapApiResponse => (isCobrowseTour(type)
+  ? { ...saved, isError: true, content: [...saved.content, { type: "text", text: COBROWSE_SAVE_FAILED }] }
+  : { ...saved, isError: true });
+
 const result = async (info: OutboundTypeInfo, doc: Doc, nextStep: string) => {
   const survey = info.type === "SURVEY" ? await loadSurveyForm(doc) : {};
   return wrapResponse({
@@ -177,8 +225,9 @@ export function registerOutboundContentTools(server: McpServer) {
   server.registerTool("create_outbound_draft", {
     title: "Create Outbound Draft",
     description:
-      "Create an unpublished chat message, banner, info card (modal), checklist, push notification, product tour or tooltip set, with its content, in the shape the dashboard editor writes. " +
-      "Put the content in the block named after the type (survey, chatMessage, banner, modal, checklist, push, productTour, tooltip). Text fields take plain text per locale. " +
+      "Create an unpublished chat message, banner, info card (modal), checklist, push notification, product tour, co-browse tour or tooltip set, with its content, in the shape the dashboard editor writes. " +
+      "Put the content in the block named after the type (survey, chatMessage, banner, modal, checklist, push, productTour, tooltip); both tour types use productTour. Text fields take plain text per locale. " +
+      "product_tour is a classic tour: silent cards and pointers the user clicks through. cobrowse_tour is a guided tour: a guide moves through the page and reads each step aloud (playVoice, voice), with an optional glow (gradient). " +
       "Nothing is shown to anyone: set who and when with configure_outbound_targeting, then publish_outbound after the operator approves. Returns reviewUrl. Surveys use create_survey / update_survey instead.",
     inputSchema: CreateOutboundDraftArgs.shape,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: false },
@@ -196,8 +245,8 @@ export function registerOutboundContentTools(server: McpServer) {
     const base = baseDocument(type, name);
     const body = { ...base, ...outboundChanges(blocks, base) };
 
-    const saved = await gleapPost(info.path, body);
-    if (apiFailed(saved)) return { ...saved, isError: true };
+    const saved = await gleapPost(info.path, body, writeTimeout(type));
+    if (apiFailed(saved)) return savedFailed(type, saved);
     const doc = saved.structuredContent as Doc;
     if (!doc || doc.type !== info.type || doc.status === "live") {
       return { ...saved, isError: true, content: [...saved.content, { type: "text", text: "Could not verify the saved draft. Inspect it in Gleap before retrying." }] };
@@ -208,7 +257,7 @@ export function registerOutboundContentTools(server: McpServer) {
   server.registerTool("update_outbound_content", {
     title: "Update Outbound Content",
     description:
-      "Change the content of a non-live chat message, banner, info card (modal), checklist, push notification, product tour or tooltip set. Fields you send replace the stored ones (steps, questions and tooltips as a whole list); others stay. " +
+      "Change the content of a non-live chat message, banner, info card (modal), checklist, push notification, product tour, co-browse tour or tooltip set. Fields you send replace the stored ones (steps, questions and tooltips as a whole list); others stay. " +
       "Refuses live items (pause_outbound first). Targeting is changed with configure_outbound_targeting.",
     inputSchema: UpdateOutboundContentArgs.shape,
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: true },
@@ -242,8 +291,8 @@ export function registerOutboundContentTools(server: McpServer) {
     const changes = { ...outboundChanges(blocks, loaded.doc), ...(name ? { name } : {}) };
     let doc = loaded.doc;
     if (Object.keys(changes).length > 0) {
-      const saved = await gleapPut(`${info.path}/${id}`, changes);
-      if (apiFailed(saved)) return { ...saved, isError: true };
+      const saved = await gleapPut(`${info.path}/${id}`, changes, writeTimeout(type));
+      if (apiFailed(saved)) return savedFailed(type, saved);
       doc = saved.structuredContent as Doc;
       if (!doc || doc.type !== info.type || doc.status === "live") {
         return { ...saved, isError: true, content: [...saved.content, { type: "text", text: "Could not verify the saved item. Read it with get_outbound_message before retrying." }] };

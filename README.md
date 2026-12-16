@@ -146,7 +146,7 @@ The deep link that starts a session carries only one line with the session id. T
 | `get_event_tracking_guide` | Tracking code (SDKs + backend) for an event or contact attribute targeting needs but the project lacks |
 | `list_outbound_messages` | List one outbound type: surveys, chat messages, banners, info cards, checklists, tours, tooltips, news, emails, push, WhatsApp |
 | `get_outbound_message` | One outbound item: content, targeting, reviewUrl, optional stats |
-| `create_outbound_draft` | Draft a survey, chat message, banner, info card, checklist, push, product tour or tooltip set |
+| `create_outbound_draft` | Draft a survey, chat message, banner, info card, checklist, push, product tour, co-browse tour or tooltip set |
 | `update_outbound_content` | Revise a non-live outbound item's content |
 | `configure_outbound_targeting` | Trigger, frequency, page rules, audience and schedule of a non-live outbound item |
 | `preview_outbound_audience` | Count and sample who an audience matches; saves nothing |
@@ -403,7 +403,7 @@ Every outbound type works through the same tools: `survey`, `chat_message`, `ban
 | `get_targeting_options` | The project's events (triggers / event rules) and contact attributes (audience rules) plus the condition syntax; `search` narrows it and says when nothing matches |
 | `get_event_tracking_guide` | The SDK and backend code to start tracking a missing event or contact attribute, and whether it is already tracked |
 | `list_outbound_messages` / `get_outbound_message` | Items of one type; one item's content (survey questions included), targeting, reviewUrl and optional stats |
-| `create_outbound_draft` | Unpublished survey, chat message, banner, info card, checklist, push, product tour or tooltip set, in the shape the dashboard editor writes (emails and news: the draft tools above) |
+| `create_outbound_draft` | Unpublished survey, chat message, banner, info card, checklist, push, product tour, co-browse tour or tooltip set, in the shape the dashboard editor writes (emails and news: the draft tools above) |
 | `update_outbound_content` | Revise a non-live item's content; lists (questions, steps, tooltips) are replaced whole |
 | `configure_outbound_targeting` | Delivery (triggered / one-off), trigger + delay, frequency, page rules, audience (incl. one level of rule groups) and schedule of a non-live item |
 | `preview_outbound_audience` | Who the rules match now, with a few sample contacts; nothing is saved |

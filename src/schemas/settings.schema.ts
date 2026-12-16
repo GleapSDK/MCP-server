@@ -30,6 +30,24 @@ export const GetSettingsArgs = z.object({
     .max(100)
     .optional()
     .describe("Static translations: words to find texts by, in Gleap's text, the own wording, the key or what it is for (e.g. \"new conversation\")."),
+  skip: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe("Pages of items: how many items to skip (nextSkip of the answer before)."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Pages of items: how many items to return (at most 200 macros, teams or webhooks; that many when left out)."),
+  ids: z
+    .array(z.string().regex(/^[a-f0-9]{24}$/i, "must be a macro id from get_settings"))
+    .max(25)
+    .optional()
+    .describe('Macros (page "macros"): up to 25 macro ids to read with their full content. Ids that are not there come back in notFound.'),
 });
 
 export const SettingChange = z.object({

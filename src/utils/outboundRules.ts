@@ -44,6 +44,7 @@ export const OUTBOUND_TYPES: Record<string, OutboundTypeInfo> = {
   modal: { type: "MODAL", path: "/engagement/modals", page: "modals", label: "info card (modal)", channel: "in_app", trigger: "event", oneOff: true, frequency: true, pageRules: true },
   checklist: { type: "CHECKLIST", path: "/engagement/checklists", page: "checklists", label: "checklist", channel: "in_app", trigger: "event", oneOff: false, frequency: false, pageRules: true },
   product_tour: { type: "TOUR", path: "/engagement/product-tours", page: "product-tours", label: "product tour", channel: "in_app", trigger: "event", oneOff: false, frequency: true, pageRules: true },
+  cobrowse_tour: { type: "TOUR", path: "/engagement/cobrowse", page: "cobrowse-tours", label: "co-browse tour", channel: "in_app", trigger: "event", oneOff: false, frequency: true, pageRules: true },
   tooltip: { type: "TOOLTIP", path: "/engagement/tooltips", page: "tooltips", label: "tooltip", channel: "in_app", trigger: "none", oneOff: false, frequency: false, pageRules: true },
   news: { type: "NEWS", path: "/engagement/news", page: "news", label: "news / changelog", channel: "feed", trigger: "none", oneOff: false, frequency: false, pageRules: false },
   email: { type: "EMAIL", path: "/engagement/emails", page: "emails", label: "email", channel: "batch", trigger: "event", oneOff: true, frequency: true, pageRules: false },

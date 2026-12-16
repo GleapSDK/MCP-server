@@ -37,12 +37,18 @@ const summary = (info: OutboundTypeInfo, doc: Doc) => ({
 });
 
 /** The stored outbound, or the failed result to return. */
+// Classic and co-browse tours are both TOUR, each read through its own route.
+const OTHER_TOUR_HINT: Record<string, string> = {
+  [OUTBOUND_TYPES.product_tour.path]: " If it is a co-browse tour, use type cobrowse_tour.",
+  [OUTBOUND_TYPES.cobrowse_tour.path]: " If it is a classic product tour, use type product_tour.",
+};
+
 export async function loadOutbound(info: OutboundTypeInfo, id: string): Promise<{ doc: Doc } | { error: GleapApiResponse }> {
   const current = await gleapGetData(`${info.path}/${id}`);
   if ("error" in current) return { error: { ...current.error, isError: true } };
   const doc = current.data as Doc | null;
   // The per-type GET filters by type and answers null for another type's ID.
-  if (!doc || typeof doc !== "object" || doc.type !== info.type) return { error: fail(`No ${info.label} with this ID in this project.`) };
+  if (!doc || typeof doc !== "object" || doc.type !== info.type) return { error: fail(`No ${info.label} with this ID in this project.${OTHER_TOUR_HINT[info.path] ?? ""}`) };
   return { doc };
 }
 
@@ -102,7 +108,7 @@ const contentFor = (info: OutboundTypeInfo, doc: Doc, survey?: Doc) => ({
 export function registerOutboundTools(server: McpServer) {
   server.registerTool("list_outbound_messages", {
     title: "List Outbound Messages",
-    description: "List one outbound type (survey, chat_message, banner, modal, checklist, product_tour, tooltip, news, email, push, whatsapp), newest first, with status, delivery mode, trigger and reviewUrl.",
+    description: "List one outbound type (survey, chat_message, banner, modal, checklist, product_tour, cobrowse_tour, tooltip, news, email, push, whatsapp), newest first, with status, delivery mode, trigger and reviewUrl.",
     inputSchema: ListOutboundArgs.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (input: unknown) => {

@@ -47,7 +47,7 @@ beforeEach(() => {
 
 describe('find_tickets', () => {
   test('gives an editor-document field as its plain text and keeps other fields as they are', async () => {
-    apiAnswers['/tickets'] = [{ id: 't1', formData: { description: doc('As we build more flows', 'we need conditions'), rating: 5, page: 'https://example.com' } }];
+    apiAnswers['/tickets'] = { tickets: [{ id: 't1', formData: { description: doc('As we build more flows', 'we need conditions'), rating: 5, page: 'https://example.com' } }], count: 1, totalCount: 1 };
     const { structuredContent } = await call('find_tickets', {});
     assert.deepEqual(structuredContent.tickets[0].formData, {
       description: 'As we build more flows\nwe need conditions',
@@ -57,7 +57,7 @@ describe('find_tickets', () => {
   });
 
   test('cuts a long field to 1000 characters', async () => {
-    apiAnswers['/tickets'] = [{ id: 't1', formData: { description: doc('x'.repeat(5000)) } }];
+    apiAnswers['/tickets'] = { tickets: [{ id: 't1', formData: { description: doc('x'.repeat(5000)) } }], count: 1, totalCount: 1 };
     const { structuredContent } = await call('find_tickets', {});
     assert.equal(structuredContent.tickets[0].formData.description.length, 1000);
   });

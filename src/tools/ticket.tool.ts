@@ -40,6 +40,7 @@ import {
   slimTicket,
   slimTicketSearchHit,
 } from "../utils/projections.js";
+import { assigneeSummary } from "../utils/ticketFields.js";
 
 /**
  * The lane a ticket takes when update_ticket moves it to another board. The REST update stores
@@ -175,7 +176,7 @@ export const registerTicketTools = (server: McpServer) => {
       // starts from what Kai Support already found instead of investigating from scratch.
       const response = await gleapGet(`/tickets/${ticketId}`, { params: { include: "kaiSupportFinding" } });
       const board = await getBoardContext();
-      return projectSingle(response, (ticket) => decorateTicket(board, ticket));
+      return projectSingle(response, (ticket) => decorateTicket(board, { ...ticket, processingUser: assigneeSummary(ticket.processingUser) }));
     },
   );
 

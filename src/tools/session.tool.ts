@@ -28,6 +28,7 @@ import {
   sessionRoute,
   shellQuote,
   hookLine,
+  isAppSessionRefusal,
   stoppedOrFailed,
   withLines,
   wrapUpProblem,
@@ -299,7 +300,8 @@ export const fetchWorkflow = async (
   if ("error" in fetched) {
     const status = (fetched.error.structuredContent as any)?.status;
     const hosted = HOSTED_WORKFLOW[kind];
-    if (status === 404 && hosted) {
+    // A refusal is the Server's answer for this caller: the public copy would hide it.
+    if (status === 404 && hosted && !isAppSessionRefusal(fetched.error)) {
       try {
         const resp = await axios.get(hosted, { timeout: 10_000, responseType: "text", maxContentLength: 500_000 });
         if (typeof resp.data === "string" && resp.data.trim()) {

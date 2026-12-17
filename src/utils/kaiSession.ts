@@ -41,6 +41,18 @@ export const sessionRoute = (
   return { path: `/gleapcode/sessions/${suffix}`, ticketId };
 };
 
+/** The Server's codes (`error.details.type` on its 404) for a coding session the caller may not work in. */
+const APP_SESSION_REFUSALS: ReadonlySet<string> = new Set(["app_session_not_shared", "app_session_not_starter"]);
+
+const fieldOf = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+
+/** The API refused the session to this caller (Operator not shared, or another teammate's session): not an unknown id. */
+export const isAppSessionRefusal = (res: GleapApiResponse): boolean => {
+  const type = fieldOf(fieldOf(fieldOf(fieldOf(res.structuredContent, "data"), "error"), "details"), "type");
+  return typeof type === "string" && APP_SESSION_REFUSALS.has(type);
+};
+
 export const missingTargetResponse = (): GleapApiResponse => ({
   isError: true,
   content: [{ type: "text", text: MISSING_TARGET }],

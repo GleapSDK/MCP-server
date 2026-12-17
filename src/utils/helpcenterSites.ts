@@ -19,7 +19,8 @@ const isLanguageCode = (value: unknown): value is string => typeof value === "st
 const siteLanguages = (site: SiteRow): string[] => {
   const localization = site?.config?.localization;
   if (!Array.isArray(localization)) return [];
-  return localization.map((entry: { language?: unknown } | null) => entry?.language).filter(isLanguageCode);
+  const codes = localization.map((entry: { language?: unknown } | null) => entry?.language).filter(isLanguageCode);
+  return [...new Set(codes)];
 };
 
 /**

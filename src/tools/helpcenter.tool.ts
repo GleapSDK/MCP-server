@@ -88,7 +88,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     {
       title: "Get Help Center Sites",
       description:
-        "List the project's help center sites (a project can run several help centers, e.g. a public one and a team-only one). Returns per site: id ('default' for the main help center, otherwise a site id), name, url, accessMode (public, password, signedin, segment or team), layout, collectionCount, articleCount, whether the Messenger shows it, and languages (the language codes the site serves, defaultLanguage first, e.g. 'nl-be'). Write collection and article titles, descriptions and content under exactly these codes: text under any other code (e.g. 'nl' on an 'nl-be' site) shows blank on that site. Use the ids as `site` on get_help_center_collections and create_help_center_collection, and as siteId on move_help_center_collections_to_site. `limit` is how many sites the plan allows (null = unlimited).",
+        "List the project's help center sites (a project can run several help centers, e.g. a public one and a team-only one). Returns per site: id ('default' for the main help center, otherwise a site id), name, url, accessMode (public, password, signedin, segment or team), layout, collectionCount, articleCount, whether the Messenger shows it, and languages (the language codes the site serves, defaultLanguage first, e.g. 'nl-be'). Write collection and article titles, descriptions and content under exactly these codes, for every site the collection is on: text under any other code (e.g. 'nl' on an 'nl-be' site) shows blank on that site. An empty list means the site has no languages set: it serves the project's main language. Use the ids as `site` on get_help_center_collections and create_help_center_collection, and as siteId on move_help_center_collections_to_site. `limit` is how many sites the plan allows (null = unlimited).",
       inputSchema: GetHelpCenterSitesArgs.shape,
       annotations: {
         readOnlyHint: true,
@@ -218,7 +218,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     {
       title: "Create Help Center Collection",
       description:
-        'Create a new help center collection. REQUIRED: title (localized object, e.g. { "en": "Name" }; use the language codes of the collection\'s site from get_help_center_sites, e.g. \'nl-be\' not \'nl\', or it shows blank there). Optional: description, iconUrl, parent, externalId, targetAudience, site (\'default\' or a site id from get_help_center_sites; top-level collections only, a sub-collection is on its parent\'s site). Do not call without title.',
+        'Create a new help center collection. REQUIRED: title (localized object, e.g. { "en": "Name" }; use the language codes of every site the collection is on, from get_help_center_sites, e.g. \'nl-be\' not \'nl\', or it shows blank there). Optional: description, iconUrl, parent, externalId, targetAudience, site (\'default\' or a site id from get_help_center_sites; top-level collections only, a sub-collection is on its parent\'s site). Do not call without title.',
       inputSchema: CreateHelpCenterCollectionArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -299,7 +299,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     "update_help_center_collection",
     {
       title: "Update Help Center Collection",
-      description: "Update an existing help center collection in Gleap.",
+      description: "Update an existing help center collection in Gleap. Key title and description by the language codes of every site the collection is on, from get_help_center_sites (e.g. 'nl-be' not 'nl'): text under another code shows blank there.",
       inputSchema: UpdateHelpCenterCollectionArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -340,7 +340,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     {
       title: "Create Help Center Article",
       description:
-        "Create a new help center article. REQUIRED: title, description, and content (all localized objects; content = TipTap doc per locale), keyed by the language codes of the collection's site from get_help_center_sites (e.g. 'nl-be' not 'nl'), or the article shows blank there. Optional: isDraft, targetAudience, tags, externalId. Do not call without title, description, and content. Articles have no cover image; add images inline as imageBlock nodes (see upload_image).",
+        "Create a new help center article. REQUIRED: title, description, and content (all localized objects; content = TipTap doc per locale), keyed by the language codes of every site the collection is on, from get_help_center_sites (e.g. 'nl-be' not 'nl'), or the article shows blank there. Optional: isDraft, targetAudience, tags, externalId. Do not call without title, description, and content. Articles have no cover image; add images inline as imageBlock nodes (see upload_image).",
       inputSchema: CreateHelpCenterArticleArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -396,7 +396,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     {
       title: "Update Help Center Article",
       description:
-        "Update an existing help center article. All fields are optional; pass only what changes. title/description/content are localized objects and are merged PER LOCALE: locales you include are updated, locales you omit keep their current value (set replaceLocales: true to replace them entirely). For large or multi-language articles, update ONE locale per call (e.g. content: { \"de\": <TipTap doc> }) to keep each request small. Each content value must be a complete TipTap doc ({ type: 'doc', content: [...] }); partial or truncated docs are rejected without writing.",
+        "Update an existing help center article. All fields are optional; pass only what changes. title/description/content are localized objects, keyed by the language codes of every site the article's collection is on, from get_help_center_sites (e.g. 'nl-be' not 'nl'; text under another code shows blank there), and are merged PER LOCALE: locales you include are updated, locales you omit keep their current value (set replaceLocales: true to replace them entirely). For large or multi-language articles, update ONE locale per call (e.g. content: { \"de\": <TipTap doc> }) to keep each request small. Each content value must be a complete TipTap doc ({ type: 'doc', content: [...] }); partial or truncated docs are rejected without writing.",
       inputSchema: UpdateHelpCenterArticleArgs.shape,
       annotations: {
         readOnlyHint: false,

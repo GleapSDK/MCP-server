@@ -1,7 +1,7 @@
 import { GleapApiResponse } from "../types/index.js";
 import { STOP_TEXT } from "./agentSession.js";
 import { decodeBase64Image, IMAGE_TYPES } from "./images.js";
-import { validationErrorResponse } from "./api.js";
+import { isAppSessionRefusalBody, validationErrorResponse } from "./api.js";
 
 /**
  * Shared plumbing for the external-session tools (report_progress, update_plan,
@@ -41,17 +41,9 @@ export const sessionRoute = (
   return { path: `/gleapcode/sessions/${suffix}`, ticketId };
 };
 
-/** The Server's codes (`error.details.type` on its 404) for a coding session the caller may not work in. */
-const APP_SESSION_REFUSALS: ReadonlySet<string> = new Set(["app_session_not_shared", "app_session_not_starter"]);
-
-const fieldOf = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
-
 /** The API refused the session to this caller (Operator not shared, or another teammate's session): not an unknown id. */
-export const isAppSessionRefusal = (res: GleapApiResponse): boolean => {
-  const type = fieldOf(fieldOf(fieldOf(fieldOf(res.structuredContent, "data"), "error"), "details"), "type");
-  return typeof type === "string" && APP_SESSION_REFUSALS.has(type);
-};
+export const isAppSessionRefusal = (res: GleapApiResponse): boolean =>
+  isAppSessionRefusalBody(typeof res.structuredContent === "object" && res.structuredContent !== null ? Reflect.get(res.structuredContent, "data") : undefined);
 
 export const missingTargetResponse = (): GleapApiResponse => ({
   isError: true,
@@ -106,7 +98,7 @@ export const operatorFeedbackLine = (result: Record<string, any> | undefined): s
  */
 export const stoppedOrFailed = (result: Record<string, any> | undefined): GleapApiResponse | null => {
   const stop = stopLine(result);
-  if (stop) return { content: [{ type: "text", text: stop }], structuredContent: { ...(result ?? {}), stop: true } };
+  if (stop) return { content: [{ type: "text", text: stop }], structuredContent: { ...(result ?? {}), stop: true, message: stop } };
   if (result?.success === false) {
     const message =
       [result.message, result.error?.message, result.error].find((m) => typeof m === "string" && m.trim()) ??
@@ -116,10 +108,29 @@ export const stoppedOrFailed = (result: Record<string, any> | undefined): GleapA
   return null;
 };
 
-/** Append text lines to a successful result. */
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The structured part with the sentences the agent must act on as `message`: Claude Code reads only a result's
+ * structured part, so a sentence only in the text never reaches it. A message the part already had leads.
+ */
+export const withMessage = (
+  structured: Record<string, unknown> | undefined,
+  lines: Array<string | null | undefined>,
+): Record<string, unknown> => {
+  const kept = typeof structured?.message === "string" && structured.message.trim() ? [structured.message] : [];
+  const added = lines.filter((line): line is string => typeof line === "string" && line.length > 0 && !kept.includes(line));
+  const message = [...kept, ...added].join("\n\n");
+  return message ? { ...structured, message } : { ...structured };
+};
+
+/** Append text lines to a successful result, and as its structured `message`. */
 export const withLines = (res: GleapApiResponse, lines: Array<string | null | undefined>): GleapApiResponse => {
-  for (const text of lines) if (typeof text === "string" && text) res.content.push({ type: "text", text });
-  return res;
+  const added = lines.filter((text): text is string => typeof text === "string" && text.length > 0);
+  for (const text of added) res.content.push({ type: "text", text });
+  if (!added.length) return res;
+  const structured: unknown = res.structuredContent;
+  return { ...res, structuredContent: withMessage(isRecord(structured) ? structured : {}, added) };
 };
 
 // -------- update_plan --------

@@ -178,16 +178,22 @@ export const withSessionSignals = (result: GleapApiResponse, signals: Signals): 
       : ({} as Record<string, unknown>);
   if (signals.stop) {
     // A stopped session gets only the instruction: no success sentence, nothing to retry.
-    return { ...result, content: [{ type: "text", text: STOP_TEXT }], structuredContent: { ...structured, stop: true, [GLEAP_STOP_FIELD]: true } };
+    return {
+      ...result,
+      content: [{ type: "text", text: STOP_TEXT }],
+      structuredContent: { ...structured, stop: true, [GLEAP_STOP_FIELD]: true, message: STOP_TEXT },
+    };
   }
   // Only a STOP carries the field: API data that happens to hold one loses it.
   if (_forged !== undefined) result = { ...result, structuredContent: structured };
   if (signals.staleThread) {
+    // The customer's words stay in their own field, apart from the instruction.
+    const quoted = signals.messages.length ? { newCustomerMessages: signals.messages } : {};
     return {
       ...result,
       isError: true,
       content: [{ type: "text", text: staleThreadText(signals.messages) }],
-      structuredContent: { ...structured, staleThread: true, ...(signals.messages.length ? { newCustomerMessages: signals.messages } : {}) },
+      structuredContent: { ...structured, staleThread: true, message: staleThreadText([]), ...quoted },
     };
   }
   if (signals.messages.length === 0) return result;

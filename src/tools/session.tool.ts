@@ -31,6 +31,7 @@ import {
   isAppSessionRefusal,
   stoppedOrFailed,
   withLines,
+  withMessage,
   wrapUpProblem,
 } from "../utils/kaiSession.js";
 
@@ -47,10 +48,11 @@ const viewResult = (
   response: Record<string, any> | undefined,
   view: Record<string, unknown>,
 ): GleapApiResponse => {
-  const { hook: _hook, ...rest } = response ?? {};
+  const { hook: _hook, message: _message, ...rest } = response ?? {};
+  const shown = lines.filter((l): l is string => typeof l === "string" && l.length > 0);
   return {
-    content: lines.filter((l): l is string => typeof l === "string" && l.length > 0).map((text) => ({ type: "text" as const, text })),
-    structuredContent: { ...rest, view },
+    content: shown.map((text) => ({ type: "text" as const, text })),
+    structuredContent: { ...withMessage(rest, shown), view },
   };
 };
 
@@ -164,11 +166,12 @@ export const registerSessionTools = (server: McpServer) => {
       const result = res.structuredContent as Record<string, any> | undefined;
       const early = stoppedOrFailed(result);
       if (early) return early;
+      const lines = [result?.message, sessionIdLine({ sessionId, ticketId }, result)].filter(
+        (line): line is string => typeof line === "string" && line.length > 0,
+      );
       return {
-        content: [result?.message, sessionIdLine({ sessionId, ticketId }, result)]
-          .filter((line): line is string => typeof line === "string" && line.length > 0)
-          .map((text) => ({ type: "text" as const, text })),
-        structuredContent: result ?? {},
+        content: lines.map((text) => ({ type: "text" as const, text })),
+        structuredContent: withMessage(result, lines),
       };
     },
   );
@@ -313,7 +316,11 @@ export const fetchWorkflow = async (
               { type: "text", text: resp.data },
               { type: "text", text: "This is Gleap's public copy of the workflow: Gleap could not load it for that session or ticket (404), so no session file came with it. Check the id; report_progress tells you the session." },
             ],
-            structuredContent: { markdown: resp.data, source: hosted },
+            structuredContent: {
+              markdown: resp.data,
+              source: hosted,
+              message: "This is Gleap's public copy of the workflow: Gleap could not load it for that session or ticket (404), so no session file came with it. Check the id; report_progress tells you the session.",
+            },
           };
         }
       } catch {

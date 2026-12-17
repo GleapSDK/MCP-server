@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ReportProgressArgs } from "../schemas/progress.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { gleapPost } from "../utils/api.js";
-import { hookLine, operatorFeedbackLine } from "../utils/kaiSession.js";
+import { hookLine, operatorFeedbackLine, withMessage } from "../utils/kaiSession.js";
 
 type ReportProgressQuestion = NonNullable<z.infer<typeof ReportProgressArgs>["question"]>;
 type MoreQuestion = NonNullable<z.infer<typeof ReportProgressArgs>["moreQuestions"]>[number];
@@ -243,7 +243,7 @@ export const registerProgressTools = (server: McpServer) => {
         res.content[0] = { type: "text", text: JSON.stringify(rest, null, 2) };
       }
       for (const text of steers) res.content.push({ type: "text", text });
-      return res;
+      return steers.length ? { ...res, structuredContent: withMessage(result, steers) } : res;
     },
   );
 };

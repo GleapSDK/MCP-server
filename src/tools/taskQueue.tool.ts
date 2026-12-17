@@ -76,14 +76,13 @@ const listTasks = async (): Promise<GleapApiResponse> => {
   const tasks = raw.map(taskViewOf);
   const now = Date.now();
   if (!tasks.length) {
-    return { content: lines("No task waits in the Gleap queue for you right now."), structuredContent: { tasks, count: 0 } };
+    const none = "No task waits in the Gleap queue for you right now.";
+    return { content: lines(none), structuredContent: { tasks, count: 0, message: none } };
   }
+  const intro = `${tasks.length} task${tasks.length === 1 ? "" : "s"} you may take, first to start first. Take one with take_task { id }.`;
   return {
-    content: lines(
-      `${tasks.length} task${tasks.length === 1 ? "" : "s"} you may take, first to start first. Take one with take_task { id }.`,
-      tasks.map((task) => taskLine(task, now)).join("\n"),
-    ),
-    structuredContent: { tasks, count: tasks.length },
+    content: lines(intro, tasks.map((task) => taskLine(task, now)).join("\n")),
+    structuredContent: { tasks, count: tasks.length, message: intro },
   };
 };
 
@@ -95,12 +94,11 @@ const takeTask = async (args: { id: string; harness?: string }): Promise<GleapAp
   if (!isRecord(result) || !sessionId) return failure("Gleap did not return a coding session for this task. Call list_tasks and try again.");
   const task = isRecord(result.task) ? taskViewOf(result.task) : null;
   const brief = text(result.brief);
+  const taken = `You took the task${task?.title ? ` "${task.title}"` : ""}. It is your Gleap coding session ${sessionId}: pass sessionId "${sessionId}" on every ${SESSION_TOOL_NAMES} call for it. Its brief follows; work it as the brief says.`;
+  const noBrief = `Gleap returned no brief text: call get_session_brief with sessionId "${sessionId}".`;
   return {
-    content: lines(
-      `You took the task${task?.title ? ` "${task.title}"` : ""}. It is your Gleap coding session ${sessionId}: pass sessionId "${sessionId}" on every ${SESSION_TOOL_NAMES} call for it. Its brief follows; work it as the brief says.`,
-      brief || `Gleap returned no brief text: call get_session_brief with sessionId "${sessionId}".`,
-    ),
-    structuredContent: { sessionId, task, brief },
+    content: lines(taken, brief || noBrief),
+    structuredContent: { sessionId, task, brief, message: brief ? taken : `${taken} ${noBrief}` },
   };
 };
 
@@ -110,12 +108,8 @@ const makeTask = async (args: { kind: string; title: string; brief: string; tick
   const result: unknown = res.structuredContent;
   if (!isRecord(result) || !text(result.id)) return failure("Gleap did not confirm the task. Check list_tasks before you file it again.");
   const task = taskViewOf(result);
-  return {
-    content: lines(
-      `Filed the ${task.kind} task "${task.title}" (${task.id})${task.ticketNumber !== null ? ` on ticket #${task.ticketNumber}` : ""}. It waits for a person's OK in Gleap before any agent runs it; nothing more to do for it here.`,
-    ),
-    structuredContent: { task },
-  };
+  const filed = `Filed the ${task.kind} task "${task.title}" (${task.id})${task.ticketNumber !== null ? ` on ticket #${task.ticketNumber}` : ""}. It waits for a person's OK in Gleap before any agent runs it; nothing more to do for it here.`;
+  return { content: lines(filed), structuredContent: { task, message: filed } };
 };
 
 /** The task queue for outside coding agents: find work, take it, file follow-up work. */

@@ -40,7 +40,6 @@ export const toIdString = (value: unknown): string | null => {
   return null;
 };
 
-
 // ── Generic envelope projector ─────────────────────────────────────────────
 // Re-maps the list inside a GleapApiResponse and re-encodes BOTH the structured
 // form and the text `content[0]` so clients that read either see the slim

@@ -104,7 +104,7 @@ export const registerTicketTools = (server: McpServer) => {
     {
       title: "Find Tickets",
       description:
-        "List/FILTER tickets by structured fields (status, assignee, priority, tags, date range) — NOT free-text; for keyword search use search_tickets instead, and don't call both for the same intent. Archived tickets are left out unless includeArchived is true — set it for reports and complete counts. Returns lightweight summaries (id, title, status + human-readable statusLabel, priority + priorityLabel, assignee, tags, AI summary, form data, timestamps, dashboardUrl); call `get_ticket` afterwards for a match whose full content and conversation you need.",
+        "List/FILTER tickets by structured fields (status, assignee, priority, tags, date range) — NOT free-text; for keyword search use search_tickets instead, and don't call both for the same intent. Archived tickets are left out unless includeArchived is true — set it for reports and complete counts. Returns lightweight summaries (id, title, status + human-readable statusLabel, priority + priorityLabel, assignee, tags, AI summary, form data, timestamps, dashboardUrl). Text fields in formData come as plain text, cut at 1000 characters with an ellipsis: never write them back with update_ticket, which takes only the fields that change. Call `get_ticket` afterwards for a match whose full content and conversation you need.",
       inputSchema: FindTicketsArgs.shape,
       annotations: {
         readOnlyHint: true,

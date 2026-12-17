@@ -9,6 +9,11 @@ describe("formDataAsText", () => {
     assert.deepEqual(formDataAsText(["a"]), ["a"]);
   });
 
+  test("gives an editor document as its plain text", () => {
+    const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Hello" }, { type: "text", text: " world" }] }] };
+    assert.deepEqual(formDataAsText({ description: doc }), { description: "Hello world" });
+  });
+
   test("keeps objects that are not editor documents", () => {
     assert.deepEqual(formDataAsText({ choice: { value: "a" } }), { choice: { value: "a" } });
   });

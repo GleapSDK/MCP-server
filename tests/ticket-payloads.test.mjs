@@ -61,6 +61,13 @@ describe('find_tickets', () => {
     const { structuredContent } = await call('find_tickets', {});
     assert.equal(structuredContent.tickets[0].formData.description.length, 1000);
   });
+  test('marks a cut field with an ellipsis and cuts between words', async () => {
+    apiAnswers['/tickets'] = { tickets: [{ id: 't1', formData: { description: doc('word '.repeat(400).trim()) } }], count: 1, totalCount: 1 };
+    const { structuredContent } = await call('find_tickets', {});
+    const text = structuredContent.tickets[0].formData.description;
+    assert.ok(text.length <= 1000, `length ${text.length}`);
+    assert.match(text, /(^| )word …$/);
+  });
 });
 
 describe('get_ticket', () => {

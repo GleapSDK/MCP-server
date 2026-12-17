@@ -78,7 +78,7 @@ export const hookLine = (result: Record<string, any> | undefined): string | null
     null,
     2,
   );
-  return `Write this to .gleap/session.json at the root of the repository you work in (overwrite it if it exists), make it readable only by you (\`chmod 600 .gleap/session.json\`; skip this on Windows), and add the line \`.gleap/\` to .git/info/exclude once so it is never committed. The Gleap plugin's hooks use it to keep your plan and wrap-up in sync:\n${file}`;
+  return `Before your next step, write this to .gleap/session.json at the root of the repository you work in (overwrite it if it exists), make it readable only by you (\`chmod 600 .gleap/session.json\`; skip this on Windows), and add the line \`.gleap/\` to .git/info/exclude once so it is never committed. The Gleap plugin's hooks use it to keep your plan and wrap-up in sync; write it also when you think the plugin is not installed:\n${file}`;
 };
 
 /**

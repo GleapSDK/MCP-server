@@ -26,3 +26,9 @@ test("no site -> defaults, no languages", () => {
   assert.deepEqual(site.languages, []);
   assert.equal(site.defaultLanguage, null);
 });
+
+test("a code stored twice -> listed once, in its first place", () => {
+  const site = slimSite({ id: "default", config: { localization: [{ language: "en" }, { language: "de" }, { language: "en" }] } });
+  assert.deepEqual(site.languages, ["en", "de"]);
+  assert.equal(site.defaultLanguage, "en");
+});

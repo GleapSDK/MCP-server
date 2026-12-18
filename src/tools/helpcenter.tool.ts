@@ -24,6 +24,7 @@ import {
 } from "../utils/api.js";
 import { IMAGE_NODE_HELP, localizedImageNodeProblems } from "../utils/images.js";
 import { projectList, slimArticle } from "../utils/projections.js";
+import { slimSite } from "../utils/helpCenterSites.js";
 
 const TIPTAP_DOCS = "https://tiptap.dev/docs/guides/output-json-html";
 
@@ -81,29 +82,13 @@ const statusOf = (response: GleapApiResponse): unknown =>
 const NO_SITES_MESSAGE =
   "This Gleap server has no help center sites yet: the project has one help center (the default site). Leave `site` out of the help center tools.";
 
-/**
- * A help center site as agents need it: which ids exist and what each one is.
- * Drops the stored config, hosts, password state and audience filter.
- */
-const slimSite = (site: any): Record<string, unknown> => ({
-  id: site?.id ?? null,
-  name: site?.name ?? "",
-  isDefault: site?.isDefault === true,
-  url: site?.url ?? null,
-  accessMode: site?.access?.mode ?? "public",
-  layout: site?.layout ?? null,
-  collectionCount: site?.collectionCount ?? 0,
-  articleCount: site?.articleCount ?? 0,
-  isMessengerSite: site?.isMessengerSite === true,
-});
-
 export const registerHelpCenterTools = (server: McpServer) => {
   server.registerTool(
     "get_help_center_sites",
     {
       title: "Get Help Center Sites",
       description:
-        "List the project's help center sites (a project can run several help centers, e.g. a public one and a team-only one). Returns per site: id ('default' for the main help center, otherwise a site id), name, url, accessMode (public, password, signedin, segment or team), layout, collectionCount, articleCount, and whether the Messenger shows it. Use the ids as `site` on get_help_center_collections and create_help_center_collection, and as siteId on move_help_center_collections_to_site. `limit` is how many sites the plan allows (null = unlimited).",
+        "List the project's help center sites (a project can run several help centers, e.g. a public one and a team-only one). Returns per site: id ('default' for the main help center, otherwise a site id), name, url, accessMode (public, password, signedin, segment or team), layout, collectionCount, articleCount, whether the Messenger shows it, and languages (the language codes the site shows, its default first, e.g. [\"nl-be\"]; key the localized fields of its collections and articles by exactly these codes). Use the ids as `site` on get_help_center_collections and create_help_center_collection, and as siteId on move_help_center_collections_to_site. `limit` is how many sites the plan allows (null = unlimited).",
       inputSchema: GetHelpCenterSitesArgs.shape,
       annotations: {
         readOnlyHint: true,
@@ -233,7 +218,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     {
       title: "Create Help Center Collection",
       description:
-        'Create a new help center collection. REQUIRED: title (localized object, e.g. { "en": "Name" }). Optional: description, iconUrl, parent, externalId, targetAudience, site (\'default\' or a site id from get_help_center_sites; top-level collections only, a sub-collection is on its parent\'s site). Do not call without title.',
+        'Create a new help center collection. REQUIRED: title (localized object, e.g. { "en": "Name" }). Key localized fields by the exact language codes of the target site (`languages` in get_help_center_sites, e.g. "nl-be", not "nl"). Optional: description, iconUrl, parent, externalId, targetAudience, site (\'default\' or a site id from get_help_center_sites; top-level collections only, a sub-collection is on its parent\'s site). Do not call without title.',
       inputSchema: CreateHelpCenterCollectionArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -355,7 +340,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     {
       title: "Create Help Center Article",
       description:
-        "Create a new help center article. REQUIRED: title, description, and content (all localized objects; content = TipTap doc per locale). Optional: isDraft, targetAudience, tags, externalId. Do not call without title, description, and content. Articles have no cover image; add images inline as imageBlock nodes (see upload_image).",
+        "Create a new help center article. REQUIRED: title, description, and content (all localized objects; content = TipTap doc per locale). Key them by the exact language codes of the collection's site (`languages` in get_help_center_sites, e.g. `nl-be`, not `nl`). Optional: isDraft, targetAudience, tags, externalId. Do not call without title, description, and content. Articles have no cover image; add images inline as imageBlock nodes (see upload_image).",
       inputSchema: CreateHelpCenterArticleArgs.shape,
       annotations: {
         readOnlyHint: false,

@@ -7,8 +7,8 @@
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Show the open Gleap tickets with the highest priority and summarize each in one line.",
-    "Read the console logs and network requests of this Gleap bug report and find the cause in the code.",
-    "Take the next coding task from Gleap and work on it in this repository."
+    "Find the newest Gleap bug report, read its console logs and network requests, and look for the cause in this code.",
+    "Draft a help center article in Gleap from what we just changed."
   ],
   "author": {
     "name": "Gleap",

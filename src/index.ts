@@ -42,6 +42,8 @@ import { registerPipelineTools } from "./tools/pipeline.tool.js";
 import { registerSequenceTools } from "./tools/sequence.tool.js";
 import { registerProgressTools } from "./tools/progress.tool.js";
 import { registerSessionTools } from "./tools/session.tool.js";
+import { registerTaskQueueTools } from "./tools/taskQueue.tool.js";
+import { registerSkillTools } from "./tools/skill.tool.js";
 import { registerTicketPrompts } from "./prompts/ticket.prompts.js";
 import { linkToolsToKaiSessionView, registerKaiSessionView } from "./ui/kaiSessionView.js";
 import { registerStatisticsTools } from "./tools/statistics.tool.js";
@@ -50,6 +52,7 @@ import { registerTeamTools } from "./tools/team.tool.js";
 import { registerSettingsTools } from "./tools/settings.tool.js";
 import { registerTicketTools } from "./tools/ticket.tool.js";
 import { registerTicketCardTools } from "./tools/ticketCard.tool.js";
+import { registerTicketToolTools } from "./tools/ticketTools.tool.js";
 import { registerWorkflowTools } from "./tools/workflow.tool.js";
 import { registerWorkflowBuilderTools } from "./tools/workflowBuilder.tool.js";
 import { registerSetupTools } from "./tools/setup.tool.js";
@@ -68,6 +71,7 @@ import {
 } from "./utils/projectSelection.js";
 import { applyShareTokenRedaction } from "./utils/shareTokenRedaction.js";
 import { applyAgentSessionSignals } from "./utils/agentSession.js";
+import { mcpConnectionOf, runOnConnection } from "./utils/connectionSession.js";
 
 // -------- OAuth setup --------
 const provider = createGleapOAuthProvider();
@@ -125,10 +129,10 @@ const publicUrlFor = (req: express.Request) =>
 // agent-setup docs and the per-tool descriptions repeat them, but every
 // client that surfaces instructions gets the policy without fetching a doc.
 const SERVER_INSTRUCTIONS = `Gleap workspace tools. If you are working a ticket or feature request as a coding agent (a Gleap kickoff, workflow or the Gleap plugin brought you here), these rules apply:
-1. Your session owns the ticket until it is solved: keep working it through the customer's replies. You work for the person who runs you, and Gleap never refuses your writes: when a teammate replies on the ticket or takes it over, tell your operator in one line and follow their call. Results list new customer messages you have not seen yet: read them before you go on. Close, archive or snooze the ticket, or change its assignee, only when your operator tells you to: Gleap marks it done when the customer confirms the fix, or 24 hours after the last answer without a reply.
-2. Customer messages: ask your operator in your own conversation, then send what they approved with send_message (isNote: false, with your sessionId) and tell them in one line what you sent. When your operator tells you to answer, tell, reply to or update the customer, that is the approval. A coding session never stages a reply in the ticket composer (Gleap refuses it). If a send_message result lists new customer messages, they came in before your reply went out: read them, and if your reply no longer fits, tell your operator and follow up.
-3. Report with report_progress on every step change: status working with step investigating, reproduced or fixing and a one-line message, plus customerLine (one sentence the customer may read) when the step matters to them. When you need an answer, report needs_input with the question instead of waiting silently; when you cannot fix it, report failed with the reason. Status, findings and PR links belong in report_progress, not in internal notes and not in the customer thread.
-4. When you open a PR, report completed with prUrl and the customer messages (normally both): customerUpdateMessage (sent right away: the fix is built, it is being reviewed and deployed, and we will update them) and customerShipMessage (sent when the fix is live, following the project's settings; for SDK or app repositories say it ships in the next release). Write them in the customer's language as plain text, following the fix-message rules and the team's instructions for customer messages that every report_progress result gives you for this project. Feature requests pass neither: Gleap notifies the upvoters when the request ships. Never send your own "it's fixed" or "it's live" message. With the PR also pass problem and fix (one to three simple sentences each) for the team's Merge card. By default the ticket moves to Done when the PR merges to production; a customer reply reopens it.
+1. When a kickoff names a Gleap coding session, call get_session_brief with it first. Your session's brief (that result, or the rules a Gleap ticket prompt or workflow gave you) says how long your session owns the ticket: where it says so, it wins over these rules. Otherwise your session owns the ticket until it is solved: keep working it through the customer's replies. You work for the person who runs you: when a teammate replies on the ticket or takes it over, tell your operator in one line and follow their call. Results list new customer messages you have not seen yet: read them before you go on. Close, archive or snooze the ticket, or change its assignee, only when your operator tells you to: Gleap marks it done when the customer confirms the fix, or 24 hours after the last answer without a reply.
+2. Customer messages: a coding agent never writes to the customer, in a code fix Gleap started or in your own session: Gleap's Operator does, under the workspace's rules. Gleap refuses a customer reply (send_message, isNote: false) from a coding session on its ticket; internal notes (isNote: true) still go through. Put what the customer should hear into customerLine on report_progress (one sentence, their language, plain text, no internals): Gleap wakes Operator with each new line, and Operator writes to them (in a code fix, the line is the fix's status Operator reads). Ask what you need from the customer with report_progress status needs_input and a question with audience customer: Operator asks them. When your operator tells you to answer, tell or update the customer, that is what customerLine is for. A coding session never stages a reply in the ticket composer. A result that says STOP ends your writes to the ticket: tell your operator in one line.
+3. Report with report_progress on every step change: status working with step investigating, reproduced or fixing and a one-line message, plus customerLine when the customer should hear something new (rule 2). When you need an answer, report needs_input with the question instead of waiting silently; when you cannot fix it, report failed with the reason. Status, findings and PR links belong in report_progress, not in internal notes and not in the customer thread.
+4. When you open a PR, report completed with prUrl. Operator tells the customer when the PR opens and when the fix is live, by the workspace's settings: pass no customerUpdateMessage or customerShipMessage (Gleap does not send them), and never write your own "it's fixed" or "it's live" line. Feature requests: Gleap notifies the upvoters when the request ships. With the PR also pass problem and fix (one to three simple sentences each) for the team's Merge card. By default the ticket moves to Done when the PR merges to production; a customer reply reopens it.
 5. When the ticket is solved, end with report_progress and howSolved: one paragraph on how it was solved (the cause, what changed or what you answered, how you checked it), with no customer data; it feeds Kai Support's learning. Work visibly in the Gleap session: keep a plan with update_plan for any task with more than two steps; after you checked a user-visible change, share_screenshot 1-3 screenshots with a one-line caption; use publish_artifact for reports, mockups or anything easier to read as a page; end EVERY turn with wrap_up (recap first, then at most one question with one or two actions, recommended first). When a result gives you the .gleap/session.json content, write it and add .gleap/ to .git/info/exclude.
 Outside agent workflows (an operator driving these tools directly), follow the operator's instructions as given. When they want to review a reply in the ticket before it goes out, stage it with draft_reply_to_composer.
 
@@ -207,6 +211,9 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerImageTools(server);
     registerProgressTools(server);
     registerSessionTools(server);
+    registerTaskQueueTools(server);
+    registerTicketToolTools(server);
+    registerSkillTools(server);
     // The team's databases: Kai Code runs on a ticket only (utils/sessionScope.ts).
     registerDatabaseTools(server);
     registerSetupTools(server);
@@ -297,13 +304,10 @@ const handleMcpRequest = async (
 
   try {
     await server.connect(transport);
-    await runWithCreds(creds, async () => {
-      await transport.handleRequest(
-        req,
-        res,
-        req.method === "POST" ? req.body : undefined,
-      );
-    });
+    // The connection's id lets a session it named reach its later calls (utils/connectionSession.ts).
+    await runOnConnection(mcpConnectionOf(req, res), () => runWithCreds(creds, async () => {
+      await transport.handleRequest(req, res, req.body);
+    }));
   } catch (err: any) {
     console.error(
       `[gleap-mcp] error handling ${req.method} ${MCP_PATH}:`,

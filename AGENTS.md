@@ -47,7 +47,7 @@ Every tool is reachable by any MCP client with a key, and every result goes into
 ## Traps
 
 - `buildServer` wraps `server.registerTool` in a fixed order (the `MUST` comments in `src/index.ts`): redaction first, then the agent-session signals, project selection, the personal-data mode, the session-scope policy, then the tools. A tool registered before a wrapper bypasses it.
-- Stateless: a fresh `McpServer` and transport per POST, never shared (the comment above `buildServer`). GET and DELETE answer 405.
+- Stateless: a fresh `McpServer` and transport per POST, never shared (the comment above `buildServer`). GET and DELETE answer 405. The one thing kept between requests is the coding session a connection named, in memory, keyed by the `Mcp-Session-Id` the server gives on `initialize` and the call's credentials (`src/utils/connectionSession.ts`).
 - ChatGPT lists at most 128 tools, or the connector loads with none. Kai operator and coding-agent tools go inside the `toolNamesRegisteredBy` block in `buildServer`; `tests/mcp-endpoint.test.ts` checks the limit.
 - Tool names are a public API: clients, saved workflows and the ChatGPT directory app call them by name. A retired tool keeps its name and answers with `removedToolResponse` (`src/utils/removedTool.ts`) for one release.
 - `src/utils/api.ts` retries GETs on 5xx, 429 and network errors, and a POST only when it never reached the API. Pass `idempotent: true` only for a write that cannot double.

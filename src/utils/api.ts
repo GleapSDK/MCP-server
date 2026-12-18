@@ -115,6 +115,18 @@ const apiErrorMessage = (err: AxiosError): string => {
   return err.response ? `${err.response.status} ${err.response.statusText ?? ""}`.trim() : err.message;
 };
 
+/** The Server's codes (`error.details.type` on its 404) for a coding session the caller may not work in. */
+const APP_SESSION_REFUSALS: ReadonlySet<string> = new Set(["app_session_not_shared", "app_session_not_starter"]);
+
+const fieldOf = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+
+/** An API error body that refuses a coding session to this caller (Operator not shared, or another teammate's session). */
+export const isAppSessionRefusalBody = (body: unknown): boolean => {
+  const type = fieldOf(fieldOf(fieldOf(body, "error"), "details"), "type");
+  return typeof type === "string" && APP_SESSION_REFUSALS.has(type);
+};
+
 /**
  * Error results carry `isError: true` (the MCP signal for a failed call) so
  * callers — the Gleap agents record tool calls from it — can tell a failure
@@ -131,11 +143,11 @@ const handleApiError = (err: unknown, at?: { path: string; sentSessionId: boolea
     const data = err.response?.data;
     const hasData =
       data != null && typeof data === "object" && Object.keys(data).length > 0;
+    // The Server words these two refusals for the person: the agent passes them on as they are.
+    const text = isAppSessionRefusalBody(data) ? message : `Gleap API error (${status}): ${message}`;
     return {
       isError: true,
-      content: [
-        { type: "text", text: `Gleap API error (${status}): ${message}` },
-      ],
+      content: [{ type: "text", text }],
       structuredContent: {
         error: true,
         status,

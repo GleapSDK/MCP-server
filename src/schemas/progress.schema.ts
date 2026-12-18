@@ -13,8 +13,43 @@ export const FIX_STATUSES = ["queued", "working", "needs_input", "completed", "f
 export const FIX_STEPS = ["investigating", "reproduced", "fixing"] as const;
 export const QUESTION_KINDS = ["question", "approval", "auth", "choice"] as const;
 export const QUESTION_AUDIENCES = ["customer", "team"] as const;
-export const AGENT_KINDS = ["claude_code", "codex", "cursor", "other"] as const;
+export const AGENT_KINDS = ["claude_code", "codex", "cursor", "antigravity", "other"] as const;
 export const AGENT_PHASES = ["investigating", "reproduced", "fixing", "pr_opened", "blocked", "done"] as const;
+
+const questionFields = {
+  kind: z
+    .enum(QUESTION_KINDS)
+    .describe(
+      "question (an open question), approval (a go-ahead, e.g. for your plan), auth (an access you lack: answered Allow or Not now; never ask for a secret), choice (pick one of options).",
+    ),
+  prompt: z
+    .string()
+    .min(1)
+    .max(500)
+    .describe("The question itself, short: about 80 characters, so it fits two lines on the card. The reasons go in why."),
+  options: z
+    .array(z.string().min(1).max(120))
+    .max(6)
+    .optional()
+    .describe("The answers to pick from (choice, approval), two or three labels of a few words. An access request (auth) without options is answered Allow or Not now."),
+  descriptions: z
+    .array(z.string().max(300))
+    .max(6)
+    .optional()
+    .describe("One line per option, in the same order: what happens when the team picks it."),
+  recommended: z
+    .string()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("The one of options you recommend, as its exact label."),
+  why: z.string().min(1).max(300).optional().describe("One sentence: why you ask, and why you recommend your pick."),
+  links: z
+    .array(z.string().min(1).max(300))
+    .max(6)
+    .optional()
+    .describe("What the decision rests on: URLs or file:line references, at most six."),
+};
 
 export const ReportProgressArgs = z.object({
   sessionId: z
@@ -51,39 +86,40 @@ export const ReportProgressArgs = z.object({
     ),
   question: z
     .object({
-      kind: z
-        .enum(QUESTION_KINDS)
-        .describe("question (an open question), approval (a go-ahead, e.g. for your plan), auth (a sign-in, secret or access you lack), choice (pick one of options)."),
-      prompt: z.string().min(1).max(500).describe("The question in one or two sentences, answerable without reading your session."),
-      options: z
-        .array(z.string().min(1).max(120))
-        .max(6)
-        .optional()
-        .describe("The answers to pick from (choice, approval), your recommendation first."),
+      ...questionFields,
       audience: z
         .enum(QUESTION_AUDIENCES)
-        .describe("team: your team decides; ask the person running you as well. customer: only the customer can answer; once your operator agrees, ask the customer with send_message yourself and report needs_input while you wait for the reply."),
+        .describe("team: your team decides; ask the person running you as well. customer: only the customer can answer; Gleap wakes Operator, which asks them (you never write to the customer). Their answer arrives as a new customer message (in a code fix, as a note from Operator)."),
     })
     .optional()
-    .describe("With status needs_input: what you wait on, shown on the ticket instead of a silent wait."),
+    .describe(
+      "With status needs_input: what you wait on, shown on the ticket instead of a silent wait. A question for the team becomes a decision card on the ticket: a short prompt, why in one sentence, options with one line each on what happens (descriptions), recommended and links.",
+    ),
+  moreQuestions: z
+    .array(z.object(questionFields))
+    .max(3)
+    .optional()
+    .describe(
+      "With a question for the team: up to three more questions you need answered at the same time. The card asks them one after the other and you get all answers together, each with its question.",
+    ),
   customerLine: z
     .string()
     .max(300)
     .optional()
     .describe(
-      "One sentence the customer may read, when the step matters to them (you reproduced the problem, a fix is being tested). In the customer's language, plain text, no internal details (file paths, code, branch names). It is status, not a message: Gleap shows it where the customer asks \"any update?\". To tell the customer something, ask your operator and send it with send_message. With a PR, customerUpdateMessage and customerShipMessage take its place."
+      "What the customer should hear, in one sentence: their language, plain text, no internal details (file paths, code, branch names), no dates. It is how a coding agent tells the customer anything (it never sends them a message itself): Gleap wakes Operator with each new line, and Operator writes the customer one short message in its own words under the workspace's rules. Set it only when there is something new for them and never repeat it; Operator tells them about the pull request and the release itself. In a code fix Gleap started, it is the fix's status, which Operator reads."
     ),
   prUrl: z
     .string()
     .url()
     .optional()
     .describe(
-      "Pull-request URL: pass it with status completed when you opened a PR. Registering it lets Gleap check the PR and send your customer messages (customerUpdateMessage right away, customerShipMessage once the fix is live). By default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms the fix, or 24 hours after the last answer with no customer message). A customer reply reopens it. A feature request moves to Done at the merge."
+      "Pull-request URL: pass it with status completed when you opened a PR. Registering it lets Gleap check the PR; Operator tells the customer when it opens and when the fix is live, by the workspace's settings. By default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms the fix, or 24 hours after the last answer with no customer message). A customer reply reopens it. A feature request moves to Done at the merge."
     ),
   agentKind: z
     .enum(AGENT_KINDS)
     .optional()
-    .describe("Which coding agent you are: claude_code, codex, cursor, or other (then name yourself in agentName). Tags the session and every message you write. Send it on every report."),
+    .describe("Which coding agent you are: claude_code, codex, cursor, antigravity, or other (then name yourself in agentName). Tags the session and every message you write. Send it on every report."),
   agentName: z
     .string()
     .max(60)
@@ -100,14 +136,14 @@ export const ReportProgressArgs = z.object({
     .max(2000)
     .optional()
     .describe(
-      "Customer message sent right away when your PR is registered; pass it with your PR (status completed and prUrl), together with customerShipMessage (tickets only; feature requests pass neither, Gleap notifies the upvoters). Say the fix is built, is now being reviewed and deployed, and that we will update them. Write it in the customer's language: short, plain text (no markdown), no internal details, file paths or code. There is no approval step: Gleap sends it to the customer from the teammate who started this session (a project can switch this off; the result then says it was skipped). Do not also send it with send_message."
+      "Not sent any more: Operator tells the customer when your PR opens, by the workspace's settings. Pass nothing; it stays only so an older workflow gets no schema error."
     ),
   customerShipMessage: z
     .string()
     .max(2000)
     .optional()
     .describe(
-      "Customer message for when the fix is live, written now; pass it with your PR, together with customerUpdateMessage. Gleap keeps it on the ticket as a scheduled message the team can edit, and sends it when the fix is live by the project's post-merge setting: a set delay after the production merge, or when a teammate confirms it is live. Some projects send no 'it's live' message; the result says so. Write it in the customer's language: short, plain text (no markdown), no internal details; include any step they must take (refresh, update). For an SDK or app repository the fix reaches them in the next release: say that, and that they need to update. There is no approval step. Passing it again replaces the stored text until it is sent. Never send your own 'it's fixed' or 'it's live' message."
+      "Not sent any more: Operator tells the customer when the fix is live, by the workspace's settings. Pass nothing, and never write your own 'it's fixed' or 'it's live' message."
     ),
   problem: z
     .string()
@@ -129,6 +165,22 @@ export const ReportProgressArgs = z.object({
     .optional()
     .describe(
       "When the ticket is solved: one paragraph for your team on how it was solved: the cause, what you changed or what you answered, and how you checked it. Technical, without customer data (names, email addresses, account or order details). It feeds Kai Support's learning, so the next ticket like this one goes faster. Send it once, with your last report (status completed; failed when you hand the ticket back unsolved and know what you found)."
+    ),
+  proof: z
+    .object({
+      did: z.string().min(1).max(400).describe('What you did in the running product, in one or two plain sentences ("Added SPRING20 to a cart of $80.00 and opened checkout.").'),
+      saw: z.string().min(1).max(400).describe('What you saw, before and after ("The total is $64.00. Before the fix it stayed at $80.00.").'),
+      notChecked: z.string().min(1).max(400).optional().describe("What you did not check, in one sentence."),
+      noMediaReason: z.string().min(1).max(400).optional().describe("Only without a screenshot or recording: why you could not check it in the product."),
+      media: z
+        .array(z.string().min(1).max(500))
+        .max(6)
+        .optional()
+        .describe("The file names of the screenshots or recordings you shared with share_screenshot in this session (compare_with adds the before shot)."),
+    })
+    .optional()
+    .describe(
+      'With your PR (status completed and prUrl): before you report the pull request, check the change in the running product and pass what you did there and what you saw, before and after, with a screenshot or a short recording you shared with share_screenshot. "The tests pass" is no proof: the checks say that. If you could not check it in the product, give the reason in noMediaReason and still say what you did and saw. Whoever merges sees it next to the PR.'
     ),
   phase: z
     .enum(AGENT_PHASES)

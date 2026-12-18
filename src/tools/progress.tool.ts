@@ -3,9 +3,10 @@ import { z } from "zod";
 import { ReportProgressArgs } from "../schemas/progress.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { gleapPost } from "../utils/api.js";
-import { hookLine, operatorFeedbackLine } from "../utils/kaiSession.js";
+import { hookLine, operatorFeedbackLine, withMessage } from "../utils/kaiSession.js";
 
 type ReportProgressQuestion = NonNullable<z.infer<typeof ReportProgressArgs>["question"]>;
+type MoreQuestion = NonNullable<z.infer<typeof ReportProgressArgs>["moreQuestions"]>[number];
 
 const NO_OWN_LIVE_MESSAGE = `Never send your own "it's fixed" or "it's live" message.`;
 
@@ -42,9 +43,9 @@ const SHIP_MESSAGE_STEER: Record<string, string> = {
 const fixMessageRulesLines = (result: Record<string, any> | undefined): string[] => {
   const lines: string[] = [];
   const rules = typeof result?.fixMessageRulesText === "string" ? result.fixMessageRulesText.trim() : "";
-  if (rules) lines.push(`Fix-message rules for tickets in this project (feature requests pass neither):\n${rules}`);
+  if (rules) lines.push(`What the customer hears about a fix in this project:\n${rules}`);
   const team = typeof result?.customerReplyInstructions === "string" ? result.customerReplyInstructions.trim() : "";
-  if (team) lines.push(`Your team's instructions for customer messages (follow them in both):\n${team}`);
+  if (team) lines.push(`Your team's instructions for customer messages (Operator follows them; let them shape your customerLine):\n${team}`);
   return lines;
 };
 
@@ -75,15 +76,39 @@ const reportedPhase = (args: { phase?: string; status?: string; step?: string; p
   return "done"; // completed without a PR, failed, cancelled
 };
 
-/** Trimmed question with its blank options dropped; none when the prompt is blank. */
-const cleanQuestion = (question: ReportProgressQuestion | undefined): ReportProgressQuestion | undefined => {
-  const prompt = question?.prompt.trim();
-  if (!question || !prompt) return undefined;
-  const options = (question.options ?? []).map((option) => option.trim()).filter(Boolean);
-  return { kind: question.kind, prompt, audience: question.audience, ...(options.length ? { options } : {}) };
+const trimmedOrUndefined = (text: string | undefined): string | undefined => text?.trim() || undefined;
+
+const trimmedList = (list: string[] | undefined): string[] => (list ?? []).map((entry) => entry.trim()).filter(Boolean);
+
+/** A question's trimmed fields, its blank options and links dropped (each option keeps its line); none when the prompt is blank. */
+const cleanFields = (question: MoreQuestion): MoreQuestion | undefined => {
+  const prompt = question.prompt.trim();
+  if (!prompt) return undefined;
+  const given = (question.options ?? []).map((option, index) => ({ option: option.trim(), line: question.descriptions?.[index]?.trim() ?? "" }));
+  const kept = given.filter((entry) => entry.option);
+  const options = kept.map((entry) => entry.option);
+  const descriptions = kept.map((entry) => entry.line);
+  const links = trimmedList(question.links);
+  const recommended = trimmedOrUndefined(question.recommended);
+  const why = trimmedOrUndefined(question.why);
+  return {
+    kind: question.kind,
+    prompt,
+    ...(options.length ? { options } : {}),
+    ...(descriptions.some(Boolean) ? { descriptions } : {}),
+    ...(recommended ? { recommended } : {}),
+    ...(why ? { why } : {}),
+    ...(links.length ? { links } : {}),
+  };
 };
 
-const trimmedOrUndefined = (text: string | undefined): string | undefined => text?.trim() || undefined;
+const cleanQuestion = (question: ReportProgressQuestion | undefined): ReportProgressQuestion | undefined => {
+  const fields = question ? cleanFields(question) : undefined;
+  return question && fields ? { ...fields, audience: question.audience } : undefined;
+};
+
+const cleanMoreQuestions = (questions: MoreQuestion[] | undefined): MoreQuestion[] =>
+  (questions ?? []).map((question) => cleanFields(question)).filter((question): question is MoreQuestion => !!question);
 
 const refusal = (text: string, error: string): GleapApiResponse => ({
   isError: true,
@@ -91,13 +116,22 @@ const refusal = (text: string, error: string): GleapApiResponse => ({
   structuredContent: { error },
 });
 
+/** What happened to the proof the report carried, in one line (the Server's `proof` note). */
+const proofNoteLine = (note: unknown): string | null => {
+  if (!note || typeof note !== "object") return null;
+  const { stored, items, missing, error } = note as { stored?: boolean; items?: number; missing?: unknown; error?: string };
+  if (!stored) return `Your proof was not saved: ${error ?? "try once more"}`;
+  const left = Array.isArray(missing) && missing.length ? ` Not shared in this session, so left out: ${missing.join(", ")}.` : "";
+  return `Your proof is saved with ${items === 1 ? "1 file" : `${items ?? 0} files`}.${left}`;
+};
+
 export const registerProgressTools = (server: McpServer) => {
   server.registerTool(
     "report_progress",
     {
       title: "Report Progress",
       description:
-        "Report the status of your work on its Gleap coding session. It shows live on the ticket, in the inbox and in the session view; your session owns the ticket until it is solved. Each call is a full snapshot that replaces the last. Report every step change: status working with step investigating, reproduced or fixing, and a one-line message; add customerLine when the step matters to the customer. When you need an answer, report needs_input with question instead of waiting silently. When you open a PR, report completed with prUrl and the customer messages: customerUpdateMessage goes to the customer right away and customerShipMessage when the fix is live, following the project's fix-message settings (left out, Gleap drafts them; feature requests use neither, as upvoters are notified on release). Once a PR is registered, Gleap checks it and sends these messages; by default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms it, or 24 hours after the last answer without a reply). With your PR also pass problem and fix: one to three simple sentences each for the team's Merge card. When the ticket is solved, send howSolved (one paragraph on how). If you cannot fix it, report failed with the reason. Name yourself with agentKind, agentName and device. Address the session with sessionId, or with ticketId to continue or start that ticket's session (the result names the session id). The older phase field still works (status wins). The result says what happened to each customer message, lists the project's fix-message settings and message guidelines, new customer messages, and carries the session file the Gleap plugin reads.",
+        "Report the status of your work on its Gleap coding session. It shows live on the ticket, in the inbox and in the session view; your session owns the ticket until it is solved. Each call is a full snapshot that replaces the last. Report every step change: status working with step investigating, reproduced or fixing, and a one-line message; add customerLine when the customer should hear something new: Gleap wakes Operator, which writes to them (you never write to the customer). When you need an answer, report needs_input with question instead of waiting silently. A question for your team (a product decision, an access you need) becomes a decision card on the ticket: send a short prompt (about 80 characters), why in one sentence, its options with one line each on what happens (descriptions), the recommended one and links, and up to three more questions at once in moreQuestions (answered together); an access request is answered Allow or Not now and never asks for a secret. When you open a PR, report completed with prUrl: Gleap checks it, and Operator tells the customer when it opens and when the fix is live, by the workspace's settings (customerUpdateMessage and customerShipMessage are not sent any more; feature requests: upvoters are notified on release). By default the ticket moves to Done when the PR merges to production (a project can switch this off; then it is done when the customer confirms it, or 24 hours after the last answer without a reply). With your PR also pass problem and fix: one to three simple sentences each for the team's Merge card, and your proof: what you did in the running product and what you saw, before and after, with a screenshot or short recording (media are file names you shared with share_screenshot); the tests passing is no proof, and without media noMediaReason says why. When the ticket is solved, send howSolved (one paragraph on how). If you cannot fix it, report failed with the reason. Name yourself with agentKind, agentName and device. Address the session with sessionId, or with ticketId to continue or start that ticket's session (the result names the session id). The older phase field still works (status wins). The result lists the project's fix-message rules, the team's instructions for customer messages, new customer messages, and carries the session file the Gleap plugin reads.",
       inputSchema: ReportProgressArgs.shape,
       annotations: {
         readOnlyHint: false,
@@ -114,6 +148,7 @@ export const registerProgressTools = (server: McpServer) => {
       phase,
       message,
       question,
+      moreQuestions,
       customerLine,
       prUrl,
       agentKind,
@@ -124,6 +159,7 @@ export const registerProgressTools = (server: McpServer) => {
       howSolved,
       problem,
       fix,
+      proof,
     }): Promise<GleapApiResponse> => {
       // Session-scoped since 2026-08: the retired /tickets/{id}/agent-progress
       // side-table is gone. Reports land on the CloudCodingSession that the
@@ -150,7 +186,7 @@ export const registerProgressTools = (server: McpServer) => {
       const asked = cleanQuestion(question);
       if (status === "needs_input" && !asked) {
         return refusal(
-          "status needs_input needs question: what you wait on ({ kind, prompt, audience, options }).",
+          "status needs_input needs question: what you wait on ({ kind, prompt, audience, options, descriptions, recommended, why, links }).",
           "question is required with status needs_input",
         );
       }
@@ -162,6 +198,7 @@ export const registerProgressTools = (server: McpServer) => {
         phase: reportedPhase({ phase, status, step, prUrl }),
         message,
         question: asked,
+        ...(asked?.audience === "team" && cleanMoreQuestions(moreQuestions).length ? { moreQuestions: cleanMoreQuestions(moreQuestions) } : {}),
         customerLine: trimmedOrUndefined(customerLine),
         prUrl,
         agentKind,
@@ -172,6 +209,15 @@ export const registerProgressTools = (server: McpServer) => {
         howSolved: trimmedOrUndefined(howSolved),
         problem: trimmedOrUndefined(problem),
         fix: trimmedOrUndefined(fix),
+        proof: proof
+          ? {
+              did: proof.did.trim(),
+              saw: proof.saw.trim(),
+              notChecked: trimmedOrUndefined(proof.notChecked),
+              noMediaReason: trimmedOrUndefined(proof.noMediaReason),
+              ...(proof.media?.length ? { media: proof.media.map((m) => m.trim()) } : {}),
+            }
+          : undefined,
       };
       const res = sessionId
         ? await gleapPost(`/gleapcode/sessions/${sessionId}/agent-progress`, report)
@@ -185,6 +231,8 @@ export const registerProgressTools = (server: McpServer) => {
       // What the team asked for in Gleap leads; `hook` is the session file
       // for the Gleap plugin's hooks (contract §8). `stop` and the new
       // customer messages are every tool's (utils/agentSession.ts).
+      const proofLine = proofNoteLine(result?.proof);
+      if (proofLine) steers.push(proofLine);
       const feedback = operatorFeedbackLine(result);
       if (feedback) steers.unshift(feedback);
       const hook = hookLine(result);
@@ -195,7 +243,7 @@ export const registerProgressTools = (server: McpServer) => {
         res.content[0] = { type: "text", text: JSON.stringify(rest, null, 2) };
       }
       for (const text of steers) res.content.push({ type: "text", text });
-      return res;
+      return steers.length ? { ...res, structuredContent: withMessage(result, steers) } : res;
     },
   );
 };

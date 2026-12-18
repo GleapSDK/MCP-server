@@ -91,6 +91,16 @@ const MASKED_TOOLS = [
   "wrap_up",
   "share_screenshot",
   "publish_artifact",
+  "get_session_brief",
+  "report_result",
+  // A task's title and brief can quote the ticket's customer.
+  "list_tasks",
+  "take_task",
+  "make_task",
+  "list_ticket_tools",
+  "call_ticket_tool",
+  "list_skills",
+  "get_skill",
 ] as const;
 
 /**

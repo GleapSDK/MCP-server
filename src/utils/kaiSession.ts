@@ -1,11 +1,12 @@
 import { GleapApiResponse } from "../types/index.js";
 import { STOP_TEXT } from "./agentSession.js";
 import { decodeBase64Image, IMAGE_TYPES } from "./images.js";
-import { validationErrorResponse } from "./api.js";
+import { isAppSessionRefusalBody, validationErrorResponse } from "./api.js";
 
 /**
  * Shared plumbing for the external-session tools (report_progress, update_plan,
- * wrap_up, share_screenshot, publish_artifact) and the workflow prompts.
+ * wrap_up, report_result, share_screenshot, publish_artifact), take_task and the
+ * workflow prompts.
  *
  * Tenant scoping lives in the Gleap API: every call carries the caller's
  * project + credentials (never anything from the tool args), and the API only
@@ -40,6 +41,10 @@ export const sessionRoute = (
   return { path: `/gleapcode/sessions/${suffix}`, ticketId };
 };
 
+/** The API refused the session to this caller (Operator not shared, or another teammate's session): not an unknown id. */
+export const isAppSessionRefusal = (res: GleapApiResponse): boolean =>
+  isAppSessionRefusalBody(typeof res.structuredContent === "object" && res.structuredContent !== null ? Reflect.get(res.structuredContent, "data") : undefined);
+
 export const missingTargetResponse = (): GleapApiResponse => ({
   isError: true,
   content: [{ type: "text", text: MISSING_TARGET }],
@@ -48,10 +53,13 @@ export const missingTargetResponse = (): GleapApiResponse => ({
 
 export const failure = (message: string): GleapApiResponse => ({ ...validationErrorResponse(message), isError: true });
 
+/** The tools that report to a coding session: named wherever a result hands the agent its session id (here, take_task). */
+export const SESSION_TOOL_NAMES = "report_progress, update_plan, wrap_up, report_result, share_screenshot, publish_artifact";
+
 /** "Pass sessionId …" when the session was resolved from the ticket. */
 export const sessionIdLine = (target: SessionTarget, result: Record<string, any> | undefined): string | null =>
   !target.sessionId && typeof result?.sessionId === "string"
-    ? `Gleap coding session ${result.sessionId}. Pass sessionId "${result.sessionId}" on your next Gleap session calls (report_progress, update_plan, wrap_up, share_screenshot, publish_artifact).`
+    ? `Gleap coding session ${result.sessionId}. Pass sessionId "${result.sessionId}" on your next Gleap session calls (${SESSION_TOOL_NAMES}).`
     : null;
 
 /**
@@ -70,7 +78,7 @@ export const hookLine = (result: Record<string, any> | undefined): string | null
     null,
     2,
   );
-  return `Write this to .gleap/session.json at the root of the repository you work in (overwrite it if it exists), make it readable only by you (\`chmod 600 .gleap/session.json\`; skip this on Windows), and add the line \`.gleap/\` to .git/info/exclude once so it is never committed. The Gleap plugin's hooks use it to keep your plan and wrap-up in sync:\n${file}`;
+  return `Before your next step, write this to .gleap/session.json at the root of the repository you work in (overwrite it if it exists), make it readable only by you (\`chmod 600 .gleap/session.json\`; skip this on Windows), and add the line \`.gleap/\` to .git/info/exclude once so it is never committed. The Gleap plugin's hooks use it to keep your plan and wrap-up in sync; write it also when you think the plugin is not installed:\n${file}`;
 };
 
 /**
@@ -90,7 +98,7 @@ export const operatorFeedbackLine = (result: Record<string, any> | undefined): s
  */
 export const stoppedOrFailed = (result: Record<string, any> | undefined): GleapApiResponse | null => {
   const stop = stopLine(result);
-  if (stop) return { content: [{ type: "text", text: stop }], structuredContent: { ...(result ?? {}), stop: true } };
+  if (stop) return { content: [{ type: "text", text: stop }], structuredContent: { ...(result ?? {}), stop: true, message: stop } };
   if (result?.success === false) {
     const message =
       [result.message, result.error?.message, result.error].find((m) => typeof m === "string" && m.trim()) ??
@@ -100,10 +108,29 @@ export const stoppedOrFailed = (result: Record<string, any> | undefined): GleapA
   return null;
 };
 
-/** Append text lines to a successful result. */
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The structured part with the sentences the agent must act on as `message`: Claude Code reads only a result's
+ * structured part, so a sentence only in the text never reaches it. A message the part already had leads.
+ */
+export const withMessage = (
+  structured: Record<string, unknown> | undefined,
+  lines: Array<string | null | undefined>,
+): Record<string, unknown> => {
+  const kept = typeof structured?.message === "string" && structured.message.trim() ? [structured.message] : [];
+  const added = lines.filter((line): line is string => typeof line === "string" && line.length > 0 && !kept.includes(line));
+  const message = [...kept, ...added].join("\n\n");
+  return message ? { ...structured, message } : { ...structured };
+};
+
+/** Append text lines to a successful result, and as its structured `message`. */
 export const withLines = (res: GleapApiResponse, lines: Array<string | null | undefined>): GleapApiResponse => {
-  for (const text of lines) if (typeof text === "string" && text) res.content.push({ type: "text", text });
-  return res;
+  const added = lines.filter((text): text is string => typeof text === "string" && text.length > 0);
+  for (const text of added) res.content.push({ type: "text", text });
+  if (!added.length) return res;
+  const structured: unknown = res.structuredContent;
+  return { ...res, structuredContent: withMessage(isRecord(structured) ? structured : {}, added) };
 };
 
 // -------- update_plan --------
@@ -152,7 +179,7 @@ export const wrapUpProblem = (
     // Removed (Hard tickets, SPEC §6/§8): it put a draft in the ticket composer. Kept in the
     // schema for one release so an older workflow gets this answer, not a schema error.
     if (a.action === "send_customer_update") {
-      return `actions[${i}] send_customer_update was removed: Gleap no longer stages replies in the ticket composer. Ask your operator in your own conversation, then send the approved text with send_message.`;
+      return `actions[${i}] send_customer_update was removed: a coding agent never writes to the customer. Put what the customer should hear into customerLine on report_progress; Operator writes to them.`;
     }
   }
   return null;
@@ -166,6 +193,8 @@ const EXT_MIME: Record<string, string> = {
   jpeg: "image/jpeg",
   webp: "image/webp",
   gif: "image/gif",
+  mp4: "video/mp4",
+  webm: "video/webm",
 };
 
 export const mimeFromPath = (path: string): string | undefined =>

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GleapApiResponse } from "../types/index.js";
+import { forgetSessionId, rememberSessionId, rememberedSessionId } from "./connectionSession.js";
 import { agentSessionIdOf, getAgentSessionId, hidesPersonalData } from "./credentials.js";
 import { everyoneIn, type PeopleFound } from "./personalDataFields.js";
 import { collectingPeople } from "./personalDataPeople.js";
@@ -15,7 +16,10 @@ import { knownPeople, maskKnownPeople, maskPersonalText } from "./personalDataTe
  *     tool's own `sessionId` argument (then with `X-Gleap-Session-Explicit: 1`),
  *     else the session the connection named
  *     (`x-gleap-session-id`, which the client sets from `.gleap/session.json`
- *     and a Kai Code sandbox from its MCP config). The API books the writes
+ *     and a Kai Code sandbox from its MCP config), else the session an earlier
+ *     call on the same MCP connection named, under the same credentials (its
+ *     `sessionId` argument, or the session an agent route answered with:
+ *     utils/connectionSession.ts). The API books the writes
  *     to the session's agent (a reply the agent sends is not a teammate's,
  *     so it does not stop the agent). Only hosted runs Gleap started (Kai
  *     Code Cloud, Bridge) go through its episode guard; an app a person runs
@@ -71,9 +75,9 @@ type ToolCall = { sessionId?: string; explicit: boolean; signals: Signals };
 
 const toolCalls = new AsyncLocalStorage<ToolCall>();
 
-/** The session the current call works for: the tool's `sessionId` argument, else the connection's. */
+/** The session the current call works for: the tool's `sessionId` argument, else the connection's header, else the one it named before. */
 export const currentAgentSessionId = (): string | undefined =>
-  toolCalls.getStore()?.sessionId ?? getAgentSessionId() ?? undefined;
+  toolCalls.getStore()?.sessionId ?? getAgentSessionId() ?? rememberedSessionId();
 
 /** `X-Gleap-Session-Id` for a write of the current call, when it works for a session. */
 export const agentSessionHeaders = (): Record<string, string> => {
@@ -142,11 +146,43 @@ export const sessionSignalsOf = (args: { path?: string; body?: unknown; sentSess
   return signals;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+
+type Answer = { path: string; body?: unknown; sentSessionId: boolean; refusedStatus?: number };
+
+/** The session an agent route's answer is about: the session file's id (`hook.sessionId`), else its `sessionId`. */
+const sessionOfAgentAnswer = ({ path, body }: Answer): string | undefined => {
+  if (!AGENT_ROUTE.test(path) || !isRecord(body)) return undefined;
+  for (const scope of [body, body.data]) {
+    if (!isRecord(scope)) continue;
+    const id = agentSessionIdOf(isRecord(scope.hook) ? scope.hook.sessionId : undefined) ?? agentSessionIdOf(scope.sessionId);
+    if (id) return id;
+  }
+  return undefined;
+};
+
+/**
+ * What the connection keeps for its later calls: the session this call named
+ * or an agent route answered with, once Gleap accepted the call; a stopped
+ * session is dropped, as the Gleap plugin drops its session file.
+ */
+const learnConnectionSession = ({ call, answer, found }: { call: ToolCall; answer: Answer; found: Signals }): void => {
+  const current = currentAgentSessionId();
+  if (found.stop) {
+    if (current) forgetSessionId(current);
+    return;
+  }
+  if (answer.refusedStatus !== undefined) return;
+  const named = sessionOfAgentAnswer(answer) ?? (call.explicit ? call.sessionId : undefined);
+  if (named) rememberSessionId(named);
+};
+
 /** Called by the API helpers with every answer (success or refusal) of the current tool call. */
-export const noteSessionSignals = (args: { path: string; body?: unknown; sentSessionId: boolean; refusedStatus?: number }): void => {
+export const noteSessionSignals = (args: Answer): void => {
   const call = toolCalls.getStore();
   if (!call) return;
   const found = sessionSignalsOf(args);
+  learnConnectionSession({ call, answer: args, found });
   call.signals.stop ||= found.stop;
   call.signals.staleThread ||= found.staleThread;
   for (const message of found.messages) {
@@ -178,16 +214,22 @@ export const withSessionSignals = (result: GleapApiResponse, signals: Signals): 
       : ({} as Record<string, unknown>);
   if (signals.stop) {
     // A stopped session gets only the instruction: no success sentence, nothing to retry.
-    return { ...result, content: [{ type: "text", text: STOP_TEXT }], structuredContent: { ...structured, stop: true, [GLEAP_STOP_FIELD]: true } };
+    return {
+      ...result,
+      content: [{ type: "text", text: STOP_TEXT }],
+      structuredContent: { ...structured, stop: true, [GLEAP_STOP_FIELD]: true, message: STOP_TEXT },
+    };
   }
   // Only a STOP carries the field: API data that happens to hold one loses it.
   if (_forged !== undefined) result = { ...result, structuredContent: structured };
   if (signals.staleThread) {
+    // The customer's words stay in their own field, apart from the instruction.
+    const quoted = signals.messages.length ? { newCustomerMessages: signals.messages } : {};
     return {
       ...result,
       isError: true,
       content: [{ type: "text", text: staleThreadText(signals.messages) }],
-      structuredContent: { ...structured, staleThread: true, ...(signals.messages.length ? { newCustomerMessages: signals.messages } : {}) },
+      structuredContent: { ...structured, staleThread: true, message: staleThreadText([]), ...quoted },
     };
   }
   if (signals.messages.length === 0) return result;

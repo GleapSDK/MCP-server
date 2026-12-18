@@ -264,7 +264,7 @@ export const registerSessionTools = (server: McpServer) => {
         artifactId,
       });
       if (res.isError) return res;
-      const result = res.structuredContent as Record<string, any> | undefined;
+      const result = res.structuredContent as Record<string, unknown> | undefined;
       const early = stoppedOrFailed(result);
       if (early) return early;
       const url = typeof result?.url === "string" ? result.url : undefined;
@@ -349,7 +349,7 @@ export const getSessionBrief = async (sessionId: string): Promise<GleapApiRespon
   if (!route) return failure("Pass sessionId: the 24-char Gleap coding-session id your kickoff names.");
   const fetched = await gleapGetData(route.path);
   if ("error" in fetched) return fetched.error;
-  const result = (fetched.data ?? {}) as Record<string, any>;
+  const result = (fetched.data ?? {}) as Record<string, unknown>;
   const early = stoppedOrFailed(result);
   if (early) return early;
   const brief = typeof result.markdown === "string" ? result.markdown : "";

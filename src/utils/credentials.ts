@@ -129,6 +129,12 @@ export const getRunTicketPin = (): string | null =>
 /** Whether this connection hides personal data (utils/personalDataMode.ts). */
 export const hidesPersonalData = (): boolean => requestContext.getStore()?.hidePersonalData === true;
 
+/** The current call's credentials, or null without any (unlike getCredsOrThrow, never throws). */
+export const getCreds = (): Creds | null => {
+  const ctx = requestContext.getStore();
+  return ctx?.apiKey && ctx?.projectId ? ctx : null;
+};
+
 export const getCredsOrThrow = (): Creds => {
   const ctx = requestContext.getStore();
   if (!ctx?.apiKey || !ctx?.projectId) {

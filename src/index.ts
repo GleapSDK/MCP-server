@@ -71,6 +71,7 @@ import {
 } from "./utils/projectSelection.js";
 import { applyShareTokenRedaction } from "./utils/shareTokenRedaction.js";
 import { applyAgentSessionSignals } from "./utils/agentSession.js";
+import { mcpConnectionOf, runOnConnection } from "./utils/connectionSession.js";
 
 // -------- OAuth setup --------
 const provider = createGleapOAuthProvider();
@@ -303,13 +304,10 @@ const handleMcpRequest = async (
 
   try {
     await server.connect(transport);
-    await runWithCreds(creds, async () => {
-      await transport.handleRequest(
-        req,
-        res,
-        req.method === "POST" ? req.body : undefined,
-      );
-    });
+    // The connection's id lets a session it named reach its later calls (utils/connectionSession.ts).
+    await runOnConnection(mcpConnectionOf(req, res), () => runWithCreds(creds, async () => {
+      await transport.handleRequest(req, res, req.body);
+    }));
   } catch (err: any) {
     console.error(
       `[gleap-mcp] error handling ${req.method} ${MCP_PATH}:`,

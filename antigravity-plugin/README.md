@@ -31,7 +31,7 @@ If your workspace is hosted in the US, open the installed MCP servers in Antigra
 
 ## Fixing a ticket
 
-Ask the agent to fix a ticket by its number, or press **Fix it** on a ticket in the Gleap dashboard and paste the line it copies. The agent then works as a Gleap coding session: your team sees its plan, progress, screenshots and the pull request on the ticket. It never writes to your customer. What the customer hears is written by Gleap under your workspace's rules.
+Ask the agent to fix a ticket by its number, or start the fix from the ticket in the Gleap dashboard with Antigravity as the app: Gleap opens Antigravity and copies the prompt for you to paste. The agent then works as a Gleap coding session: your team sees its plan, progress, screenshots and the pull request on the ticket. It never writes to your customer. What the customer hears is written by Gleap under your workspace's rules.
 
 ## Permissions
 

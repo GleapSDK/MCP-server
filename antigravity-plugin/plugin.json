@@ -2,13 +2,13 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "gleap",
   "displayName": "Gleap",
-  "description": "Work on your Gleap support workspace from Antigravity: read and answer tickets, look up customers, edit the help center and check support stats.",
-  "version": "1.0.0",
+  "description": "Bring your Gleap support workspace into Antigravity: read tickets with their logs, fix bugs in code and report back, answer customers and edit the help center.",
+  "version": "1.1.0",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Show the open Gleap tickets with the highest priority and summarize each in one line.",
     "Read the console logs and network requests of this Gleap bug report and find the cause in the code.",
-    "Draft a help center article in Gleap from what we just changed."
+    "Take the next coding task from Gleap and work on it in this repository."
   ],
   "author": {
     "name": "Gleap",
@@ -17,5 +17,13 @@
   "homepage": "https://www.gleap.ai/mcp",
   "repository": "https://github.com/GleapSDK/MCP-server",
   "license": "MIT",
-  "keywords": ["gleap", "customer-support", "tickets", "bug-reporting", "help-center", "mcp"]
+  "keywords": [
+    "gleap",
+    "customer-support",
+    "tickets",
+    "bug-reporting",
+    "help-center",
+    "coding-agent",
+    "mcp"
+  ]
 }

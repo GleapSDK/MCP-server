@@ -45,7 +45,7 @@ The tools are listed in the [server's README](https://github.com/GleapSDK/MCP-se
 
 ## Support
 
-- Docs: https://www.gleap.ai/mcp
+- Docs: https://www.gleap.ai/mcp#antigravity
 - Issues: https://github.com/GleapSDK/MCP-server/issues
 - Email: support@gleap.io
 - Security: [SECURITY.md](https://github.com/GleapSDK/MCP-server/blob/main/SECURITY.md)

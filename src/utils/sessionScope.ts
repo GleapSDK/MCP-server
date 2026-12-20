@@ -32,6 +32,7 @@ import { getCredsOrThrow, getRunTicketPin, getSessionScope } from "./credentials
  * existed, for every other MCP consumer.
  *
  * One group is classified with or without the header: the database tools
+ * and the customer-record lookup
  * (PINNED_RUN_ONLY) run only for a coding-agent session with a pinned
  * ticket, see pinnedRunCall.
  */
@@ -72,11 +73,14 @@ const ALLOWED_UNDER_SCOPE = new Set<string>([
  * Kai run, a header API key. The API refuses an unpinned key on these routes
  * too; this is the MCP's own line, not the only one.
  */
-const PINNED_RUN_ONLY = new Set<string>(["describe_database", "query_database", "get_query_result"]);
+const PINNED_RUN_ONLY = new Set<string>(["describe_database", "query_database", "get_query_result", "get_customer_records"]);
+
+/** Reads beyond the ticket's project (the reporting customer's own workspace): never under a customer scope. */
+const NEVER_UNDER_SCOPE = new Set<string>(["get_customer_records"]);
 
 const pinRequired = (toolName: string): GleapApiResponse => {
   const message =
-    `${toolName} works only in a Kai Code run on a ticket: Kai Code reads the team's database for that ticket's customer. ` +
+    `${toolName} works only in a Kai Code run on a ticket: Kai Code reads this data for that ticket's customer. ` +
     "This connection is not one. This is a boundary, not a transient error: do not retry.";
   return {
     isError: true,
@@ -315,7 +319,7 @@ const pinnedRunCall = async (
   if (!pin) return pinRequired(name);
   const sessionScope = getSessionScope();
   if (sessionScope) {
-    if (handlerArgs[0]?.scope === "team") return scopeDenied(name);
+    if (NEVER_UNDER_SCOPE.has(name) || handlerArgs[0]?.scope === "team") return scopeDenied(name);
     const ownership = await ticketOwnership(pin, sessionScope);
     if (ownership !== "own") {
       return ownership === "unverified" ? ownershipUnverified(name) : wrongCustomer(name);

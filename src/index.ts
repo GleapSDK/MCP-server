@@ -59,7 +59,8 @@ import { registerSetupTools } from "./tools/setup.tool.js";
 import { registerToolboxTools } from "./tools/toolbox.tool.js";
 import { limitToolsForChatGpt, toolNamesRegisteredBy } from "./utils/chatgptTools.js";
 import { recordRegisteredTools } from "./utils/toolRegistry.js";
-import { CODING_TASK_TOOL, registerCodingTaskTool } from "./tools/codingTask.tool.js";
+import { registerCodingTaskTool } from "./tools/codingTask.tool.js";
+import { CODING_TASK_TOOL } from "./schemas/codingTask.schema.js";
 import { loggableToolName, refuseOversizedBatch } from "./utils/rpcBatch.js";
 import { readCreds, runWithCreds } from "./utils/credentials.js";
 import type { Creds } from "./types/index.js";
@@ -164,6 +165,9 @@ const buildServer = (creds: Creds | null): McpServer => {
   // included) carries a ticket share token.
   applyShareTokenRedaction(server);
 
+  // MUST come here: coding_task runs a tool with every wrapper below this line (utils/toolRegistry.ts).
+  const registered = recordRegisteredTools(server);
+
   // MUST come right after: every tool call of a coding session sends its
   // X-Gleap-Session-Id and surfaces the session's stop and new customer
   // messages, whatever the tool (utils/agentSession.ts).
@@ -175,9 +179,6 @@ const buildServer = (creds: Creds | null): McpServer => {
     applyProjectSelection(server, projects);
     registerProjectTools(server, projects);
   }
-
-  // MUST come here: coding_task runs the tools as the wrappers from here on leave them (utils/toolRegistry.ts).
-  const registered = recordRegisteredTools(server);
 
   // MUST come before every registrar: a connection that hides personal data
   // refuses the tools that can show people and masks the results of the

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const CODING_TASK_TOOL = "coding_task";
+
 /** The actions of `coding_task` and the coding-agent tool each one runs. */
 export const CODING_TASK_ACTIONS = {
   list: "list_tasks",

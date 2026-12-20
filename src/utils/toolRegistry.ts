@@ -3,9 +3,9 @@ import type { ZodRawShape } from "zod";
 
 /**
  * The tools a server registers from here on, as they run: with every wrapper
- * applied AFTER this call (the personal-data mode, the session-scope policy),
- * and without the ones applied before it (redaction, session signals, the
- * project choice), which the calling tool already runs through itself.
+ * applied AFTER this call (session signals, the project choice, the
+ * personal-data mode, the session-scope policy) and without the ones applied
+ * before it (redaction), which the calling tool runs through itself.
  * `coding_task` calls the coding tools through it (tools/codingTask.tool.ts).
  */
 

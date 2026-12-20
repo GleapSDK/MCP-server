@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
-import { CODING_TASK_ACTIONS, CodingTaskArgs, type CodingTaskAction } from "../schemas/codingTask.schema.js";
+import { CODING_TASK_ACTIONS, CODING_TASK_TOOL, CodingTaskArgs, type CodingTaskAction } from "../schemas/codingTask.schema.js";
 import type { GleapApiResponse } from "../types/index.js";
 import { validationErrorResponse, wrapResponse } from "../utils/api.js";
 import type { ToolRegistry } from "../utils/toolRegistry.js";
@@ -12,8 +12,6 @@ import type { ToolRegistry } from "../utils/toolRegistry.js";
  * so a task Gleap opens in ChatGPT or Codex had no tool to take it with. Each
  * action runs the tool it names, with that tool's own input check and guards.
  */
-
-export const CODING_TASK_TOOL = "coding_task";
 
 const isAction = (action: string): action is CodingTaskAction => action in CODING_TASK_ACTIONS;
 

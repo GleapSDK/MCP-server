@@ -74,18 +74,20 @@ export const NOT_IN_CHATGPT_DIRECTORY = [
 ] as const;
 
 /**
- * Leaves `hidden` and NOT_IN_CHATGPT_DIRECTORY out of tools/list for ChatGPT connections. Call AFTER every
+ * Leaves `hidden` and NOT_IN_CHATGPT_DIRECTORY out of tools/list for ChatGPT connections, and `onlyChatGpt` (the
+ * tools that stand in for hidden ones) out of everyone else's. Call AFTER every
  * tool is registered (the SDK installs the tools/list handler on the first
  * registerTool).
  */
-export const limitToolsForChatGpt = (server: McpServer, hidden: ReadonlySet<string>): void => {
+export const limitToolsForChatGpt = (server: McpServer, lists: { hidden: ReadonlySet<string>; onlyChatGpt?: ReadonlySet<string> }): void => {
   const handlers = (server.server as any)?._requestHandlers as Map<string, (req: any, extra: any) => Promise<any>> | undefined;
   const inner = handlers?.get("tools/list");
   if (!handlers || !inner) return;
+  const forChatGpt = new Set<string>([...lists.hidden, ...NOT_IN_CHATGPT_DIRECTORY]);
   handlers.set("tools/list", async (req, extra) => {
     const res = await inner(req, extra);
-    if (!(await isChatGptClient(extra?.authInfo?.clientId))) return res;
-    const unlisted = new Set<string>([...hidden, ...NOT_IN_CHATGPT_DIRECTORY]);
+    const unlisted = (await isChatGptClient(extra?.authInfo?.clientId)) ? forChatGpt : lists.onlyChatGpt;
+    if (!unlisted?.size) return res;
     return { ...res, tools: (res?.tools ?? []).filter((tool: any) => !unlisted.has(tool?.name)) };
   });
 };

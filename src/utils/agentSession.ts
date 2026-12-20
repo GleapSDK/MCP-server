@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { CODING_TASK_TOOL } from "../schemas/codingTask.schema.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GleapApiResponse } from "../types/index.js";
 import { forgetSessionId, rememberSessionId, rememberedSessionId } from "./connectionSession.js";
@@ -263,6 +264,9 @@ export const applyAgentSessionSignals = (server: McpServer): void => {
   const originalRegisterTool = server.registerTool.bind(server);
 
   (server as any).registerTool = (name: string, meta: any, handler: (...handlerArgs: any[]) => any) => {
+    // coding_task only forwards to a coding tool, which is one tool call of its session itself: wrapped a second
+    // time here, its own empty signals took the STOP field off the inner tool's result.
+    if (name === CODING_TASK_TOOL) return originalRegisterTool(name, meta, handler as any);
     // The SDK calls a handler with (args, extra) only when its tool has an input schema.
     const takesArgs = meta?.inputSchema !== undefined;
     const withSignals = async (...handlerArgs: any[]) => {

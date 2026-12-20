@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CODING_TASK_TOOL } from "../schemas/codingTask.schema.js";
 import { z } from "zod";
 import { GleapApiResponse, ProjectCreds } from "../types/index.js";
 import { wrapResponse } from "./api.js";
@@ -109,7 +110,8 @@ export const applyProjectSelection = (server: McpServer, projects: ProjectCreds[
   const originalRegisterTool = server.registerTool.bind(server);
 
   (server as any).registerTool = (name: string, meta: any, handler: (...handlerArgs: any[]) => any) => {
-    if (name === LIST_PROJECTS_TOOL) return originalRegisterTool(name, meta, handler as any);
+    // coding_task runs another tool, which takes the project itself: asking here too would ask twice.
+    if (name === LIST_PROJECTS_TOOL || name === CODING_TASK_TOOL) return originalRegisterTool(name, meta, handler as any);
 
     const readOnly = meta?.annotations?.readOnlyHint === true;
     // The SDK calls a handler with (args, extra) only when its tool has an input schema.

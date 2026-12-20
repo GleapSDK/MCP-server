@@ -110,6 +110,8 @@ const MASKED_TOOLS = [
  */
 const OPEN_TOOLS = [
   "list_projects",
+  // Runs a coding tool by name, which is refused or masked as that tool is.
+  "coding_task",
   "ask_code",
   "search_knowledgebase",
   "get_ticket_types",

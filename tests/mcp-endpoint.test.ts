@@ -620,7 +620,8 @@ describe('coding_task: the coding-agent tools as one listed tool for ChatGPT', (
   const TASK_ID = '6acd60b0e0cc20ae1f21ea77';
   const SESSION_ID = '6acd60b0e0cc20ae1f21ea78';
   const chatGptHeaders = async () => ({ authorization: `Bearer ${await tokenFor({ claims: { client_id: CHATGPT_CLIENT } })}` });
-  const sent = () => gleapApi.requests.map(({ method, url, body }) => ({ method, url, body }));
+  // With the session a call names: Gleap ties a write to its coding session by this header.
+  const sent = () => gleapApi.requests.map(({ method, url, body, headers }) => ({ method, url, body, session: headers['x-gleap-session-id'] }));
 
   test('ChatGPT lists it, with the coding tools it stands for left out; other clients do not list it', async () => {
     const chatGpt = await connect(await chatGptHeaders());
@@ -657,6 +658,7 @@ describe('coding_task: the coding-agent tools as one listed tool for ChatGPT', (
       assert.deepEqual(sent(), directly, `${action} sends what ${tool} sends`);
       assert.equal(through.result.isError ?? false, direct.result.isError ?? false, `${action} ends as ${tool} does`);
       assert.equal(through.text, direct.text, `${action} answers as ${tool} does`);
+      if (action === 'plan') assert.equal(directly[0].session, SESSION_ID, 'a write names its session');
     }
     await chatGpt.close();
   });

@@ -58,6 +58,8 @@ import { registerWorkflowBuilderTools } from "./tools/workflowBuilder.tool.js";
 import { registerSetupTools } from "./tools/setup.tool.js";
 import { registerToolboxTools } from "./tools/toolbox.tool.js";
 import { limitToolsForChatGpt, toolNamesRegisteredBy } from "./utils/chatgptTools.js";
+import { recordRegisteredTools } from "./utils/toolRegistry.js";
+import { CODING_TASK_TOOL, registerCodingTaskTool } from "./tools/codingTask.tool.js";
 import { loggableToolName, refuseOversizedBatch } from "./utils/rpcBatch.js";
 import { readCreds, runWithCreds } from "./utils/credentials.js";
 import type { Creds } from "./types/index.js";
@@ -174,6 +176,9 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerProjectTools(server, projects);
   }
 
+  // MUST come here: coding_task runs the tools as the wrappers from here on leave them (utils/toolRegistry.ts).
+  const registered = recordRegisteredTools(server);
+
   // MUST come before every registrar: a connection that hides personal data
   // refuses the tools that can show people and masks the results of the
   // others (utils/personalDataMode.ts).
@@ -222,11 +227,12 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerSettingsTools(server);
   });
 
+  registerCodingTaskTool(server, registered);
   registerTicketPrompts(server, projects);
   registerKaiSessionView(server);
   // MUST come after every tool registrar: they wrap the tools/list handler.
   linkToolsToKaiSessionView(server);
-  limitToolsForChatGpt(server, notForChatGpt);
+  limitToolsForChatGpt(server, { hidden: notForChatGpt, onlyChatGpt: new Set([CODING_TASK_TOOL]) });
   if (creds?.hidePersonalData) unlistRefusedTools(server);
 
   return server;

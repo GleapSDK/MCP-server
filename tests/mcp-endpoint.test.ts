@@ -615,3 +615,79 @@ describe('a connection that hides personal data', () => {
     assert.deepEqual(unclassified, [], 'add each of these to one list in src/utils/personalDataTools.ts');
   });
 });
+
+describe('coding_task: the coding-agent tools as one listed tool for ChatGPT', () => {
+  const TASK_ID = '6acd60b0e0cc20ae1f21ea77';
+  const SESSION_ID = '6acd60b0e0cc20ae1f21ea78';
+  const chatGptHeaders = async () => ({ authorization: `Bearer ${await tokenFor({ claims: { client_id: CHATGPT_CLIENT } })}` });
+  const sent = () => gleapApi.requests.map(({ method, url, body }) => ({ method, url, body }));
+
+  test('ChatGPT lists it, with the coding tools it stands for left out; other clients do not list it', async () => {
+    const chatGpt = await connect(await chatGptHeaders());
+    const listed = (await chatGpt.listTools()).tools.map((tool) => tool.name);
+    await chatGpt.close();
+    assert.ok(listed.includes('coding_task'));
+    assert.ok(!listed.includes('take_task'));
+    assert.ok(listed.length <= 128, `ChatGPT lists ${listed.length} tools; OpenAI refuses more than 128`);
+
+    const everyone = await connect(apiKeyHeaders());
+    const all = (await everyone.listTools()).tools.map((tool) => tool.name);
+    await everyone.close();
+    assert.ok(!all.includes('coding_task'));
+    assert.ok(all.includes('take_task'));
+  });
+
+  test('each action sends what its own tool sends', async () => {
+    const chatGpt = await connect(await chatGptHeaders());
+    const pairs: [string, string, Record<string, unknown>][] = [
+      ['list', 'list_tasks', {}],
+      ['take', 'take_task', { id: TASK_ID, harness: 'codex' }],
+      ['brief', 'get_session_brief', { sessionId: SESSION_ID }],
+      ['plan', 'update_plan', { sessionId: SESSION_ID, items: [{ content: 'Find the cause', status: 'in_progress' }] }],
+      ['progress', 'report_progress', { sessionId: SESSION_ID, status: 'working', message: 'Reading the cart code.' }],
+      ['finish', 'wrap_up', { sessionId: SESSION_ID, recap: 'The fix is in a pull request. Not verified in production.' }],
+    ];
+    for (const [action, tool, input] of pairs) {
+      gleapApi.reset();
+      const direct = await callText(chatGpt, tool, input);
+      const directly = sent();
+      gleapApi.reset();
+      const through = await callText(chatGpt, 'coding_task', { action, input });
+      assert.ok(directly.length > 0, `${tool} calls Gleap`);
+      assert.deepEqual(sent(), directly, `${action} sends what ${tool} sends`);
+      assert.equal(through.result.isError ?? false, direct.result.isError ?? false, `${action} ends as ${tool} does`);
+      assert.equal(through.text, direct.text, `${action} answers as ${tool} does`);
+    }
+    await chatGpt.close();
+  });
+
+  test('input an action does not take is refused before Gleap is called, and the answer names the fields', async () => {
+    const chatGpt = await connect(await chatGptHeaders());
+    const { result, text } = await callText(chatGpt, 'coding_task', { action: 'take', input: { id: 'not-an-id' } });
+    await chatGpt.close();
+    assert.equal(result.isError, true);
+    assert.match(text, /id/);
+    assert.deepEqual(gleapApi.requests, []);
+  });
+
+  test('help answers the input of every action without calling Gleap', async () => {
+    const chatGpt = await connect(await chatGptHeaders());
+    const { result } = await callText(chatGpt, 'coding_task', { action: 'help' });
+    await chatGpt.close();
+    assert.notEqual(result.isError, true);
+    const actions = (result.structuredContent as { actions?: Record<string, { tool: string; input: { properties?: Record<string, unknown> } }> }).actions ?? {};
+    assert.deepEqual(Object.keys(actions).sort(), ['brief', 'finish', 'list', 'plan', 'progress', 'result', 'take']);
+    assert.equal(actions.take.tool, 'take_task');
+    assert.ok(actions.take.input.properties && 'id' in actions.take.input.properties);
+    assert.ok(actions.progress.input.properties && 'status' in actions.progress.input.properties);
+    assert.deepEqual(gleapApi.requests, []);
+  });
+
+  test('a customer-scoped caller cannot use it', async () => {
+    const scoped = await connect({ ...apiKeyHeaders(), 'x-gleap-scope-session': '64f0c0ffee0000000000c0de' });
+    const { result } = await callText(scoped, 'coding_task', { action: 'take', input: { id: TASK_ID } });
+    await scoped.close();
+    assert.equal(result.isError, true);
+    assert.deepEqual(gleapApi.requests.filter((request) => request.method !== 'GET'), []);
+  });
+});

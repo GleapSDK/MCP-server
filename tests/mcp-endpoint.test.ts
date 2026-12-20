@@ -663,6 +663,29 @@ describe('coding_task: the coding-agent tools as one listed tool for ChatGPT', (
     await chatGpt.close();
   });
 
+  test("a stopped session and the customer's new messages reach the agent through it as they do through the tool itself", async () => {
+    const chatGpt = await connect(await chatGptHeaders());
+    const input = { sessionId: SESSION_ID, status: 'working', message: 'Reading the cart code.' };
+    const answers: Record<string, unknown>[] = [
+      { success: true, stop: true },
+      { success: true, newCustomerMessages: [{ text: 'It also happens on the iPad.', at: '2026-12-20T10:00:00.000Z' }] },
+    ];
+    for (const data of answers) {
+      gleapApi.reset();
+      gleapApi.answerWith(() => ({ status: 200, data }));
+      const direct = await callText(chatGpt, 'report_progress', input);
+      const through = await callText(chatGpt, 'coding_task', { action: 'progress', input });
+      assert.deepEqual(through.result.structuredContent, direct.result.structuredContent);
+      assert.equal(through.text, direct.text);
+    }
+    gleapApi.reset();
+    gleapApi.answerWith(() => ({ status: 200, data: { success: true, stop: true } }));
+    const stopped = await callText(chatGpt, 'coding_task', { action: 'progress', input });
+    await chatGpt.close();
+    assert.equal(stopped.result.structuredContent?.gleapStop, true);
+    assert.match(stopped.text, /^STOP: /);
+  });
+
   test('input an action does not take is refused before Gleap is called, and the answer names the fields', async () => {
     const chatGpt = await connect(await chatGptHeaders());
     const { result, text } = await callText(chatGpt, 'coding_task', { action: 'take', input: { id: 'not-an-id' } });

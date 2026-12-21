@@ -46,6 +46,19 @@ describe("overviewSuggestionsOf", () => {
   });
 });
 
+describe("overviewSuggestionsOf passes on only text from Gleap", () => {
+  test("an id, kind or conflict side type that is not a string reads as null", () => {
+    const whole = { _id: "s1", secret: "a whole document" };
+    const side = { type: whole, title: "A", excerpt: "x" };
+    const [row] = overviewSuggestionsOf({ items: [{ id: whole, kind: ["connect_app"], conflict: { a: side, b: side } }] }).suggestions;
+    assert.equal(row.id, null);
+    assert.equal(row.kind, null);
+    const conflict = Object(row.conflict);
+    assert.equal(conflict.a?.type, null);
+    assert.equal(conflict.b?.type, null);
+  });
+});
+
 describe("suggestionsUnavailableOf", () => {
   test("403 names the missing right", () => {
     assert.match(suggestionsUnavailableOf(403), /may not manage/);

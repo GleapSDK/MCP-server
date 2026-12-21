@@ -134,6 +134,13 @@ describe("save_knowledge_answers passes on only short texts from Gleap", () => {
     assert.equal(row?.ticketId, null);
     assert.equal(row?.status, null);
   });
+
+  test("never more rows than one call can save", async () => {
+    const rows = Array.from({ length: 60 }, (_, index) => ({ ticketId: `64f0c0ffee000000000002${`${index}`.padStart(2, "0")}`, status: "saved" }));
+    replies[ANSWERS] = { results: rows, saved: 60, changed: 0, skipped: 0, left: 0 };
+    const { structured } = await call("save_knowledge_answers", { answers: [{ ticketId: SAVED, answer: RIGHT }] });
+    assert.equal(rowsOf(structured.results).length, 20);
+  });
 });
 
 describe("dismiss_knowledge_gaps passes on only short texts from Gleap", () => {

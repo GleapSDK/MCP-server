@@ -151,7 +151,7 @@ describe("get_knowledge_gaps reads the Overview's suggestions and the single que
 
   test("the page that holds the suggestions is linked", async () => {
     const { structured } = await call();
-    assert.equal(structured.suggestionsUrl, `https://app.gleap.io/projects/${PROJECT}/aiteam/overview?tab=suggestions`);
+    assert.equal(structured.suggestionsUrl, `https://app.gleap.io/projects/${PROJECT}/aiteam/knowledge?tab=todo`);
   });
 
   test("more than 20 suggestions -> the first 20", async () => {

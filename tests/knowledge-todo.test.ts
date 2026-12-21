@@ -116,6 +116,25 @@ describe("save_knowledge_answers saves the planned right answers on the Knowledg
   });
 });
 
+describe("dismiss_knowledge_gaps passes on only short texts from Gleap", () => {
+  test("the lists in its result keep strings only, each clipped, at most as many as the call could name", async () => {
+    replies[DISMISS] = {
+      gaps: 0,
+      conversations: 0,
+      notFound: [ANSWERED, { _id: ANSWERED, secret: "a whole document" }],
+      gapsNotFound: ["x".repeat(500), 42],
+      skipped: Array.from({ length: 200 }, (_, index) => `skipped ${index}`),
+      left: 0,
+    };
+    const { structured } = await call("dismiss_knowledge_gaps", { conversations: [ANSWERED] });
+    assert.deepEqual(structured.notFound, [ANSWERED]);
+    const gapsNotFound = Array.isArray(structured.gapsNotFound) ? structured.gapsNotFound : [];
+    assert.equal(gapsNotFound.length, 1);
+    assert.ok(`${gapsNotFound[0]}`.length <= 300);
+    assert.ok(Array.isArray(structured.skipped) && structured.skipped.length <= 70);
+  });
+});
+
 describe("the knowledge to do tools tell clients what they change", () => {
   test("saving can overwrite a teammate's answer (replace), so it is marked destructive; dismissing is not", async () => {
     const server = new McpServer({ name: "gleap-mcp-test", version: "0.0.0" });

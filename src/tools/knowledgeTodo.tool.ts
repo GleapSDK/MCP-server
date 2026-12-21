@@ -2,9 +2,12 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { DismissKnowledgeGapsArgs, SaveKnowledgeAnswersArgs } from "../schemas/knowledgeTodo.schema.js";
 import type { GleapApiResponse } from "../types/index.js";
 import { gleapPost, validationErrorResponse, wrapResponse } from "../utils/api.js";
+import { countOf, isRecord } from "../utils/unknownValues.js";
 
 // A repeat with the same arguments changes nothing more: a saved answer is skipped, a dismissed one stays dismissed.
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+// With replace, a save changes the right answer a teammate saved: clients should ask first.
+const OVERWRITING_WRITE = { ...WRITE, destructiveHint: true } as const;
 
 /** Why a conversation was skipped, and what to do instead (the Server's skip codes). */
 const WHY: Record<string, string> = {
@@ -17,9 +20,7 @@ const WHY: Record<string, string> = {
   failed: "Gleap could not save it. Try this one again later.",
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const failed = (response: GleapApiResponse) => response.isError === true || (isRecord(response.structuredContent) && response.structuredContent.error === true);
-const countOf = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 
 const answersResultOf = (data: Record<string, unknown>) => {
   const results = (Array.isArray(data.results) ? data.results : []).filter(isRecord).map((row) => {
@@ -50,7 +51,7 @@ export const registerKnowledgeTodoTools = (server: McpServer) => {
       description:
         "Save the right answers for conversations Kai Support could not solve, on the Knowledge to dos in Gleap (Knowledge > Overview > To do): the same as a teammate typing it in \"The right answer\" and clicking Add answer. Each answer becomes a snippet for the customer's question, Kai Support uses it from then on, its wrong answer is marked wrong, and the conversation leaves the to do. Only call it with answers the person approved, after showing them first. Up to 20 per call. Returns, per conversation, saved, changed or skipped with why: a conversation without a Kai Support answer, one with a drafted answer waiting in Gleap, or one a teammate already answered or marked right is skipped (pass replace only when the person asks). For a help center article that said something wrong, fix the article too with update_help_center_article. To write knowledge that is not tied to a conversation, use create_snippet.",
       inputSchema: SaveKnowledgeAnswersArgs.shape,
-      annotations: WRITE,
+      annotations: OVERWRITING_WRITE,
     },
     async (args): Promise<GleapApiResponse> => {
       const response = await gleapPost("/knowledgeoverview/fixes/answers", {

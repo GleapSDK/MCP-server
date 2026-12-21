@@ -1,6 +1,8 @@
 // get_knowledge_gaps (tools/toolbox.tool.ts): what the tool keeps of the suggestions on Knowledge > Overview in Gleap
 // (GET /knowledgeoverview/suggestions, the biggest effect first).
 
+import { countOf, isRecord } from "./unknownValues.js";
+
 /** Suggestions returned, the top first: the page shows three and seldom holds more than a dozen. */
 const MAX_SUGGESTIONS = 20;
 /** Evidence tickets per suggestion: enough to read a few with get_ticket. */
@@ -13,14 +15,10 @@ type Row = Record<string, unknown>;
 
 export type OverviewSuggestions = { suggestions: Row[]; suggestionsOpen: number };
 
-const isRecord = (value: unknown): value is Row => !!value && typeof value === "object" && !Array.isArray(value);
-
 const clip = (text: unknown, max: number): string => {
   const value = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 };
-
-const countOf = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 
 // The API's effect types: a gain counts conversations of this week, a risk the answers that may be wrong.
 const EFFECT = { gain: "gain", risk: "risk" } as const;

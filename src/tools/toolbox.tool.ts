@@ -27,6 +27,7 @@ import {
   validationErrorResponse,
   wrapResponse,
 } from "../utils/api.js";
+import { isRecord } from "../utils/unknownValues.js";
 
 /**
  * Kai Operator's toolbox (plan 2026-10-24, "What it can do"): a batch of tickets in one call, a
@@ -47,7 +48,6 @@ const failed = (response: GleapApiResponse) => response.isError === true || (res
 const OFFICE_HOURS_FIELDS = ["openingTimes", "timezone", "alwaysOnline"] as const;
 const SLA_DEADLINE = "slaOptions.defaultSla";
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const recordsOf = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 
 // The questions are the tool's answer; the Overview's ranking comes on top where the caller may read it.

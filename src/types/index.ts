@@ -35,6 +35,13 @@ export type Creds = {
    */
   sessionScope?: string;
   /**
+   * The ticket the customer-scoped run serves (`x-gleap-scope-ticket`, set by
+   * the Gleap Server next to `x-gleap-scope-session`; read only together with
+   * it). The run may always act on that ticket, also when its customer is
+   * unverified and the scope is the no-customer session (utils/sessionScope.ts).
+   */
+  scopeTicket?: string;
+  /**
    * The ticket a Kai Code turn's key is pinned to (the delegate key's
    * `ticketPin` claim, from a verified Bearer token only: utils/credentials.ts).
    * Absent for every other caller. The database tools need it

@@ -39,7 +39,7 @@ beforeEach(() => {
       skipped: 2,
       left: 0,
     },
-    [DISMISS]: { gaps: 1, conversations: 1, notFound: [ANSWERED], skipped: [], left: 0 },
+    [DISMISS]: { gaps: 1, conversations: 1, notFound: [ANSWERED], gapsNotFound: ["ticket record lookups"], skipped: [], left: 0 },
   };
   axios.defaults.adapter = async (config) => {
     const method = `${config.method ?? "get"}`;
@@ -126,6 +126,7 @@ describe("dismiss_knowledge_gaps takes what needs no answer off the Knowledge to
       { method: "post", url: DISMISS, body: { conversations: [SAVED, ANSWERED], gaps: [{ reason: "customer_data", need: "ticket records" }] } },
     ]);
     assert.deepEqual([structured.gaps, structured.conversations, structured.notFound], [1, 1, [ANSWERED]]);
+    assert.deepEqual(structured.gapsNotFound, ["ticket record lookups"]);
   });
 
   test("with nothing to dismiss, or a gap of another to do, nothing is sent", async () => {

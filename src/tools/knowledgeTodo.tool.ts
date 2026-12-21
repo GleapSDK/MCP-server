@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { DismissKnowledgeGapsArgs, MAX_CONVERSATIONS, MAX_GAPS, SaveKnowledgeAnswersArgs } from "../schemas/knowledgeTodo.schema.js";
+import { DismissKnowledgeGapsArgs, MAX_ANSWERS, MAX_CONVERSATIONS, MAX_GAPS, SaveKnowledgeAnswersArgs } from "../schemas/knowledgeTodo.schema.js";
 import type { GleapApiResponse } from "../types/index.js";
 import { gleapPost, validationErrorResponse, wrapResponse } from "../utils/api.js";
 import { countOf, failed, isRecord } from "../utils/unknownValues.js";
@@ -30,7 +30,7 @@ const textsOf = (value: unknown, max: number): string[] =>
 
 
 const answersResultOf = (data: Record<string, unknown>) => {
-  const results = (Array.isArray(data.results) ? data.results : []).filter(isRecord).map((row) => {
+  const results = (Array.isArray(data.results) ? data.results : []).filter(isRecord).slice(0, MAX_ANSWERS).map((row) => {
     const skip = typeof row.skip === "string" ? row.skip : null;
     return {
       ticketId: typeof row.ticketId === "string" ? row.ticketId : null,

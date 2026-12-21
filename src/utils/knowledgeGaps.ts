@@ -15,6 +15,8 @@ type Row = Record<string, unknown>;
 
 export type OverviewSuggestions = { suggestions: Row[]; suggestionsOpen: number };
 
+const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
 const clip = (text: unknown, max: number): string => {
   const value = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
@@ -29,7 +31,7 @@ const effectOf = (effect: unknown): Row =>
     : { type: EFFECT.gain, conversationsPerWeek: countOf(isRecord(effect) ? effect.conversationsPerWeek : 0) };
 
 const sideOf = (side: unknown): Row | null =>
-  isRecord(side) ? { type: side.type ?? null, title: clip(side.title, TITLE_CHARS), excerpt: clip(side.excerpt, EXCERPT_CHARS) } : null;
+  isRecord(side) ? { type: textOrNull(side.type), title: clip(side.title, TITLE_CHARS), excerpt: clip(side.excerpt, EXCERPT_CHARS) } : null;
 
 const conflictOf = (conflict: unknown): Row | null => {
   const a = isRecord(conflict) ? sideOf(conflict.a) : null;
@@ -41,8 +43,8 @@ const suggestionOf = (item: Row): Row => {
   const conflict = conflictOf(item.conflict);
   const tickets = Array.isArray(item.evidenceTicketIds) ? item.evidenceTicketIds : [];
   return {
-    id: item.id ?? null,
-    kind: item.kind ?? null,
+    id: textOrNull(item.id),
+    kind: textOrNull(item.kind),
     title: clip(item.title, TITLE_CHARS),
     reason: clip(item.reason, REASON_CHARS),
     topic: isRecord(item.topic) && typeof item.topic.name === "string" ? item.topic.name : null,

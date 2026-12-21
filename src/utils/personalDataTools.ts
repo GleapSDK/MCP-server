@@ -38,6 +38,7 @@ const REFUSED_TOOLS = [
   // A screenshot and the SDK's console and network log show whatever the customer had on screen.
   "get_ticket_screenshot",
   "get_ticket_activity_log",
+  "get_customer_records",
   "describe_database",
   "query_database",
   "get_query_result",

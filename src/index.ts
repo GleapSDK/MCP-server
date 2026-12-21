@@ -26,6 +26,7 @@ import {
 import { registerCodeTools } from "./tools/code.tool.js";
 import { registerCompanyTools } from "./tools/company.tool.js";
 import { registerDatabaseTools } from "./tools/database.tool.js";
+import { registerCustomerRecordsTools } from "./tools/customerRecords.tool.js";
 import { registerContactTools } from "./tools/contact.tool.js";
 import { registerFeatureRequestTools } from "./tools/featurerequest.tool.js";
 import { registerHelpCenterTools } from "./tools/helpcenter.tool.js";
@@ -222,6 +223,7 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerSkillTools(server);
     // The team's databases: Kai Code runs on a ticket only (utils/sessionScope.ts).
     registerDatabaseTools(server);
+    registerCustomerRecordsTools(server);
     registerSetupTools(server);
     registerWorkflowBuilderTools(server);
     registerToolboxTools(server);

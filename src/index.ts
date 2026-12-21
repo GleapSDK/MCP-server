@@ -53,6 +53,7 @@ import { registerWorkflowTools } from "./tools/workflow.tool.js";
 import { registerWorkflowBuilderTools } from "./tools/workflowBuilder.tool.js";
 import { registerSetupTools } from "./tools/setup.tool.js";
 import { registerToolboxTools } from "./tools/toolbox.tool.js";
+import { registerKnowledgeTodoTools } from "./tools/knowledgeTodo.tool.js";
 import { limitToolsForChatGpt, toolNamesRegisteredBy } from "./utils/chatgptTools.js";
 import { loggableToolName, refuseOversizedBatch } from "./utils/rpcBatch.js";
 import { readCreds, runWithCreds } from "./utils/credentials.js";
@@ -211,6 +212,7 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerSetupTools(server);
     registerWorkflowBuilderTools(server);
     registerToolboxTools(server);
+    registerKnowledgeTodoTools(server);
     registerSettingsTools(server);
   });
 

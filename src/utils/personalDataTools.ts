@@ -70,6 +70,8 @@ const MASKED_TOOLS = [
   "draft_reply_to_composer",
   "search_similar_tickets",
   "get_knowledge_gaps",
+  "save_knowledge_answers",
+  "dismiss_knowledge_gaps",
   "search_feature_requests",
   "get_feature_request",
   "create_feature_request",

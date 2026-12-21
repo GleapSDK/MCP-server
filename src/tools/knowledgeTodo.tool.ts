@@ -1,5 +1,92 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { DismissKnowledgeGapsArgs, SaveKnowledgeAnswersArgs } from "../schemas/knowledgeTodo.schema.js";
+import type { GleapApiResponse } from "../types/index.js";
+import { gleapPost, validationErrorResponse, wrapResponse } from "../utils/api.js";
 
-export const registerKnowledgeTodoTools = (_server: McpServer) => {
-  throw new Error("not implemented");
+// A repeat with the same arguments changes nothing more: a saved answer is skipped, a dismissed one stays dismissed.
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+/** Why a conversation was skipped, and what to do instead (the Server's skip codes). */
+const WHY: Record<string, string> = {
+  not_found: "Not found in this project, or on a board the connected person cannot open.",
+  no_answer: "The answer was empty.",
+  no_kai_answer: "Kai Support gave no answer in this conversation, so there is nothing to correct. If the answer is needed, add it with create_snippet.",
+  has_draft: "Gleap already drafted an answer for this conversation: the person approves or changes that draft on the To do page in Gleap.",
+  already_answered: "A teammate already saved a right answer. Pass replace: true only if the person asked to change it.",
+  marked_right: "A teammate marked Kai Support's answer right. Pass replace: true only if the person asked to answer it anyway.",
+  failed: "Gleap could not save it. Try this one again later.",
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const failed = (response: GleapApiResponse) => response.isError === true || (isRecord(response.structuredContent) && response.structuredContent.error === true);
+const countOf = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+const answersResultOf = (data: Record<string, unknown>) => {
+  const results = (Array.isArray(data.results) ? data.results : []).filter(isRecord).map((row) => {
+    const skip = typeof row.skip === "string" ? row.skip : null;
+    return {
+      ticketId: row.ticketId,
+      status: row.status,
+      ...(skip ? { skip, why: WHY[skip] ?? "Skipped." } : {}),
+      ...(typeof row.snippetId === "string" ? { snippetId: row.snippetId } : {}),
+    };
+  });
+  return {
+    type: "knowledge_answers_saved",
+    saved: countOf(data.saved),
+    changed: countOf(data.changed),
+    skipped: countOf(data.skipped),
+    left: countOf(data.left),
+    results,
+    note: "Saved answers are snippets Kai Support uses from now on; they leave the to dos. A snippet is changed or deleted in Gleap under Knowledge > Snippets.",
+  };
+};
+
+export const registerKnowledgeTodoTools = (server: McpServer) => {
+  server.registerTool(
+    "save_knowledge_answers",
+    {
+      title: "Save Knowledge Answers",
+      description:
+        "Save the right answers for conversations Kai Support could not solve, on the Knowledge to dos in Gleap (Knowledge > Overview > To do): the same as a teammate typing it in \"The right answer\" and clicking Add answer. Each answer becomes a snippet for the customer's question, Kai Support uses it from then on, its wrong answer is marked wrong, and the conversation leaves the to do. Only call it with answers the person approved, after showing them first. Up to 20 per call. Returns, per conversation, saved, changed or skipped with why: a conversation without a Kai Support answer, one with a drafted answer waiting in Gleap, or one a teammate already answered or marked right is skipped (pass replace only when the person asks). For a help center article that said something wrong, fix the article too with update_help_center_article. To write knowledge that is not tied to a conversation, use create_snippet.",
+      inputSchema: SaveKnowledgeAnswersArgs.shape,
+      annotations: WRITE,
+    },
+    async (args): Promise<GleapApiResponse> => {
+      const response = await gleapPost("/knowledgeoverview/fixes/answers", {
+        answers: args.answers,
+        ...(args.replace ? { replace: true } : {}),
+      });
+      if (failed(response)) return response;
+      return wrapResponse(answersResultOf(isRecord(response.structuredContent) ? response.structuredContent : {}));
+    },
+  );
+
+  server.registerTool(
+    "dismiss_knowledge_gaps",
+    {
+      title: "Dismiss Knowledge Gaps",
+      description:
+        "Take what needs no answer off the Knowledge to dos in Gleap, as the Dismiss button does: conversations that were a test, spam or no support question move to \"No support question\", and whole gaps of Connect a data source or Teach skills the team will not fix leave their to do. No ticket is closed or changed. Only after the person agreed. Returns how many were dismissed and which conversations were not on the to dos. To give a conversation the right answer instead, use save_knowledge_answers.",
+      inputSchema: DismissKnowledgeGapsArgs.shape,
+      annotations: WRITE,
+    },
+    async (args): Promise<GleapApiResponse> => {
+      if (!args.conversations?.length && !args.gaps?.length) return validationErrorResponse("Name the conversations or gaps to dismiss.");
+      const response = await gleapPost("/knowledgeoverview/fixes/dismiss", {
+        ...(args.conversations?.length ? { conversations: args.conversations } : {}),
+        ...(args.gaps?.length ? { gaps: args.gaps } : {}),
+      });
+      if (failed(response)) return response;
+      const data = isRecord(response.structuredContent) ? response.structuredContent : {};
+      return wrapResponse({
+        type: "knowledge_gaps_dismissed",
+        gaps: countOf(data.gaps),
+        conversations: countOf(data.conversations),
+        notFound: Array.isArray(data.notFound) ? data.notFound : [],
+        skipped: Array.isArray(data.skipped) ? data.skipped : [],
+        left: countOf(data.left),
+      });
+    },
+  );
 };

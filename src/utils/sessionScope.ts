@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { GLEAP_API_BASE } from "../config/index.js";
 import { GleapApiResponse } from "../types/index.js";
 import { defaultHeaders, withRetry } from "./api.js";
-import { getCredsOrThrow, getRunTicketPin, getSessionScope } from "./credentials.js";
+import { getCredsOrThrow, getRunTicketPin, getScopeTicket, getSessionScope } from "./credentials.js";
 
 /**
  * Session-scope policy: when a request carries `x-gleap-scope-session`
@@ -23,7 +23,9 @@ import { getCredsOrThrow, getRunTicketPin, getSessionScope } from "./credentials
  *     record the scoped contact's email, never one the model supplied.
  *  2. TICKET-ASSERTED: any tool whose args carry a string `ticketId` runs
  *     only after the target ticket is confirmed to belong to the scoped
- *     session ("my other ticket" works; other customers' tickets do not).
+ *     session ("my other ticket" works; other customers' tickets do not),
+ *     or to be the ticket the run serves (`x-gleap-scope-ticket`) or a
+ *     feature request linked to it.
  *  3. Everything else is refused — contacts, companies, pipelines, surveys,
  *     statistics, ticket searches, multi-ticket operations, and any tool
  *     added later that nobody classified.
@@ -97,11 +99,22 @@ const scopeDenied = (toolName: string): GleapApiResponse => {
   };
 };
 
+/**
+ * The scope the Gleap Server sends for a customer-facing run without a
+ * verified customer (Server gleap.mcp.scope.ts NO_CUSTOMER_SESSION_SCOPE): a
+ * session that owns no ticket, so only the run's own ticket is reachable.
+ */
+const NO_CUSTOMER_SESSION_SCOPE = "000000000000000000000000";
+
+const servesNoCustomer = (sessionScope: string | null): boolean => sessionScope === NO_CUSTOMER_SESSION_SCOPE;
+
 const wrongCustomer = (toolName: string): GleapApiResponse => {
-  const message =
-    `${toolName}: that ticket belongs to a different customer than this run serves. ` +
-    "Customer-scoped runs can only access the current customer's own conversations. " +
-    "This is a boundary, not a transient error — do not retry; use ask_human if a teammate should check.";
+  const message = servesNoCustomer(getSessionScope())
+    ? `${toolName}: the customer this run serves is not verified, so it can act only on the ticket it serves, ` +
+      "not on this one. This is a boundary, not a transient error — do not retry; use ask_human if a teammate should check."
+    : `${toolName}: that ticket belongs to a different customer than this run serves. ` +
+      "Customer-scoped runs can only access the current customer's own conversations. " +
+      "This is a boundary, not a transient error — do not retry; use ask_human if a teammate should check.";
   return {
     isError: true,
     content: [{ type: "text", text: message }],
@@ -133,6 +146,36 @@ const sessionIdOf = (session: unknown): string | null => {
   return (session as any).toString?.() ?? null;
 };
 
+/** The fields of a ticket (GET /tickets/{id}) the ownership check reads. */
+type TicketOwnerFields = { _id?: unknown; id?: unknown; type?: unknown; session?: unknown; linkedTickets?: unknown };
+
+const linkedTicketIdsOf = (ticket: TicketOwnerFields): string[] =>
+  Array.isArray(ticket.linkedTickets)
+    ? ticket.linkedTickets.map(sessionIdOf).filter((id): id is string => !!id)
+    : [];
+
+/**
+ * May the scoped run act on this ticket? Its own customer's ticket, the ticket
+ * the run serves (by any id form the API resolves), or a feature request linked
+ * to that ticket (the roadmap item the run filed or found). A conversation of
+ * another customer linked to it is not: links do not carry customer data over.
+ */
+const ownsTicket = ({
+  ticket,
+  sessionScope,
+  scopeTicket,
+}: {
+  ticket: TicketOwnerFields;
+  sessionScope: string;
+  scopeTicket: string | null;
+}): boolean => {
+  const sessionId = sessionIdOf(ticket.session);
+  if (sessionId && sessionId === sessionScope) return true;
+  if (!scopeTicket) return false;
+  if (sessionIdOf(ticket) === scopeTicket) return true;
+  return ticket.type === "FEATURE_REQUEST" && linkedTicketIdsOf(ticket).includes(scopeTicket);
+};
+
 /**
  * Does `ticketId` belong to the scoped session? Fails CLOSED: an id that
  * doesn't resolve, a ticket without a session (dashboard-created), or an API
@@ -144,6 +187,8 @@ const ticketOwnership = async (
   ticketId: string,
   sessionScope: string,
 ): Promise<"own" | "other" | "unverified"> => {
+  const scopeTicket = getScopeTicket();
+  if (scopeTicket && ticketId === scopeTicket) return "own";
   try {
     const { apiKey, projectId } = getCredsOrThrow();
     const resp = await withRetry("read", (timeout) =>
@@ -152,8 +197,8 @@ const ticketOwnership = async (
         timeout,
       }),
     );
-    const sessionId = sessionIdOf(resp.data?.session);
-    return !!sessionId && sessionId === sessionScope ? "own" : "other";
+    const ticket: TicketOwnerFields = resp.data && typeof resp.data === "object" ? resp.data : {};
+    return ownsTicket({ ticket, sessionScope, scopeTicket }) ? "own" : "other";
   } catch (err) {
     // No answer, or a server-side failure: nothing was learned about the owner.
     const isTransient =
@@ -163,9 +208,12 @@ const ticketOwnership = async (
   }
 };
 
-const noContact = (toolName: string, reason: "unknown" | "unverified" | "no-email"): GleapApiResponse => {
+const noContact = (toolName: string, reason: "unknown" | "unverified" | "no-email" | "no-customer"): GleapApiResponse => {
   const message =
-    reason === "unverified"
+    reason === "no-customer"
+      ? `${toolName}: the customer this run serves is not verified, so nobody can be recorded for them. ` +
+        "This is a boundary, not a transient error — do not retry; use ask_human if a teammate should follow up."
+      : reason === "unverified"
       ? `${toolName}: could not look up the customer this run serves (the Gleap API is temporarily unavailable). ` +
         "Retry once; if it fails again, continue without it."
       : reason === "no-email"
@@ -273,6 +321,17 @@ const SCOPED_ARG_RULES: Record<
         };
       }
     }
+    // An unverified customer: no contact to record, nor one the model named.
+    if (servesNoCustomer(sessionScope)) {
+      return {
+        args: {
+          ...args,
+          customerEmail: undefined,
+          customerName: undefined,
+          linkedTicketIds: linkedTicketIds.length > 0 ? linkedTicketIds : undefined,
+        },
+      };
+    }
     const contact = await scopedContact(sessionScope);
     if (contact === "unknown" || contact === "unverified") {
       return { refusal: noContact(toolName, contact) };
@@ -289,6 +348,7 @@ const SCOPED_ARG_RULES: Record<
   },
   // The email is the upvote key: only the scoped contact's own.
   subscribe_to_feature_request: async (args, sessionScope, toolName) => {
+    if (servesNoCustomer(sessionScope)) return { refusal: noContact(toolName, "no-customer") };
     const contact = await scopedContact(sessionScope);
     if (contact === "unknown" || contact === "unverified") {
       return { refusal: noContact(toolName, contact) };

@@ -62,6 +62,8 @@ export const readCreds = (req: express.Request): Creds | null => {
   // Whoever holds the bearer credentials could simply omit the header, so it
   // only ever RESTRICTS — it grants nothing.
   const sessionScope = req.header("x-gleap-scope-session")?.trim() || undefined;
+  // The ticket that scoped run serves: it means something only inside a scope.
+  const scopeTicket = sessionScope ? agentSessionIdOf(req.header("x-gleap-scope-ticket")) : undefined;
   // The coding session the caller works for (`.gleap/session.json`, Kai Code's
   // MCP config). It grants nothing either: the API resolves it inside the
   // caller's project and only refuses more with it (utils/agentSession.ts).
@@ -81,6 +83,7 @@ export const readCreds = (req: express.Request): Creds | null => {
       scopes: auth?.scopes as string[] | undefined,
       ...(authExtra.hidePersonalData === true || keyHidesPersonalData(authExtra.apiKey) ? { hidePersonalData: true } : {}),
       sessionScope,
+      ...(scopeTicket ? { scopeTicket } : {}),
       ...(runTicketPin ? { runTicketPin } : {}),
       ...(agentSessionId ? { agentSessionId } : {}),
     };
@@ -109,6 +112,7 @@ export const readCreds = (req: express.Request): Creds | null => {
     apiKey,
     projectId,
     sessionScope,
+    ...(scopeTicket ? { scopeTicket } : {}),
     ...(agentSessionId ? { agentSessionId } : {}),
     ...(keyHidesPersonalData(apiKey) ? { hidePersonalData: true } : {}),
   };
@@ -117,6 +121,10 @@ export const readCreds = (req: express.Request): Creds | null => {
 /** The customer-session scope of this request, or null for full access. */
 export const getSessionScope = (): string | null =>
   requestContext.getStore()?.sessionScope ?? null;
+
+/** The ticket the customer-scoped run serves (`x-gleap-scope-ticket`), or null. */
+export const getScopeTicket = (): string | null =>
+  requestContext.getStore()?.scopeTicket ?? null;
 
 /** The coding session this connection named (`x-gleap-session-id`), or null. */
 export const getAgentSessionId = (): string | null =>

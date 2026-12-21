@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { z } from "zod";
 import { GLEAP_DASHBOARD_BASE } from "../config/index.js";
 import {
   BulkUpdateTicketsArgs,
@@ -17,6 +18,7 @@ import {
 import { GleapApiResponse } from "../types/index.js";
 import { getCredsOrThrow } from "../utils/credentials.js";
 import { type BulkResultRow, bulkResultMessage, missingBulkField } from "../utils/bulkTickets.js";
+import { overviewSuggestionsOf, suggestionsUnavailableOf } from "../utils/knowledgeGaps.js";
 import { REMOVED_TOOL_ANNOTATIONS, removedToolResponse } from "../utils/removedTool.js";
 import {
   gleapGetData,
@@ -25,6 +27,8 @@ import {
   validationErrorResponse,
   wrapResponse,
 } from "../utils/api.js";
+import { failed, isRecord } from "../utils/unknownValues.js";
+import { settleWithin } from "../utils/settleWithin.js";
 
 /**
  * Kai Operator's toolbox (plan 2026-10-24, "What it can do"): a batch of tickets in one call, a
@@ -40,13 +44,28 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: tru
 type Result = { error: GleapApiResponse } | { data: unknown };
 const errorOf = (result: Result) => ("error" in result ? result.error : null);
 const dataOf = (result: Result): any => ("data" in result ? result.data : null);
-const failed = (response: GleapApiResponse) => response.isError === true || (response.structuredContent as any)?.error === true;
+// The Overview's ranking is extra: when it is slow (its retries included), the questions go out without it.
+const OVERVIEW_WAIT_MS = 6_000;
+const OVERVIEW_TOO_SLOW: Result = { error: { isError: true, content: [], structuredContent: { error: true, status: null } } };
 
 const OFFICE_HOURS_FIELDS = ["openingTimes", "timezone", "alwaysOnline"] as const;
 const SLA_DEADLINE = "slaOptions.defaultSla";
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const recordsOf = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
+
+// The questions are the tool's answer; the Overview's ranking comes on top where the caller may read it.
+const rankedSuggestionsOf = (overview: Result): Record<string, unknown> => {
+  const error = errorOf(overview);
+  if (error) {
+    const status = isRecord(error.structuredContent) ? error.structuredContent.status : null;
+    return { suggestions: [], suggestionsOpen: 0, suggestionsUnavailable: suggestionsUnavailableOf(status) };
+  }
+  const { projectId } = getCredsOrThrow();
+  return {
+    ...overviewSuggestionsOf("data" in overview ? overview.data : null),
+    suggestionsUrl: `${GLEAP_DASHBOARD_BASE}/projects/${projectId}/aiteam/knowledge?tab=todo`,
+  };
+};
 
 /** A stored value as GET /settings shows it: `{ settings: [{ values: { [key]: value } }] }`. */
 const settingValueOf = (data: unknown, key: string): unknown =>
@@ -85,6 +104,30 @@ const first = (value: unknown): string => {
 const clip = (text: unknown, max: number) => {
   const value = `${text ?? ""}`.replace(/\s+/g, " ").trim();
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+};
+
+/** get_knowledge_gaps: the questions Kai Support could not answer, with the Overview's ranked suggestions on top. */
+const getKnowledgeGaps = async (args: z.infer<typeof GetKnowledgeGapsArgs>): Promise<GleapApiResponse> => {
+  const [result, overview] = await Promise.all([
+    gleapGetData("/contentsuggestions", { params: { status: "pending", limit: Math.min(args.limit ?? 20, 50), skip: 0 } }),
+    settleWithin({ promise: gleapGetData("/knowledgeoverview/suggestions"), ms: OVERVIEW_WAIT_MS, fallback: OVERVIEW_TOO_SLOW }),
+  ]);
+  const error = errorOf(result);
+  if (error) return error;
+  const data: any = dataOf(result) ?? {};
+  const suggestions: any[] = Array.isArray(data.suggestions) ? data.suggestions : [];
+  const rows = suggestions.map((suggestion) => ({
+    id: suggestion?._id ?? suggestion?.id ?? null,
+    kind: suggestion?.kind ?? null,
+    question: clip(suggestion?.proposedQuestion, 300),
+    proposedAnswer: clip(suggestion?.proposedAnswer, 500),
+    kaiOutcome: suggestion?.aiOutcome ?? null,
+    askedTimes: Number(suggestion?.supportCount ?? 1),
+    topic: suggestion?.topic ?? null,
+    article: suggestion?.targetArticle ?? null,
+    change: clip(suggestion?.changeSummary, 200) || null,
+  }));
+  return wrapResponse({ ...rankedSuggestionsOf(overview), results: rows, count: rows.length, pending: data.pendingCount ?? rows.length, type: "knowledge_gap_list" });
 };
 
 export const registerToolboxTools = (server: McpServer) => {
@@ -314,29 +357,11 @@ export const registerToolboxTools = (server: McpServer) => {
     {
       title: "Get Knowledge Gaps",
       description:
-        "What customers asked that Kai could not answer (or answered wrong), found in closed conversations, the most asked first: each with the question, how often it came up, and a proposed answer or article change. Use it to decide which snippets and articles to write.",
+        "What Kai Support should learn next, as two lists. `suggestions`: the ranked list of Knowledge > Overview in Gleap, the biggest effect first, each with what to do (title), why (reason), its topic, its effect this week (gain: conversationsPerWeek, the conversations it covers; risk: answers that may be wrong) and a few tickets as evidence (read one with get_ticket). `results`: the single questions Kai Support could not answer or answered wrong, found in closed conversations, the most asked first, each with how often it came up and a proposed answer or article change. Use it to decide which snippets and articles to write. A suggestion is approved or set aside in Gleap, on the page `suggestionsUrl` names. `suggestions` is empty, with `suggestionsUnavailable` saying why, when the connected person may not manage knowledge sources.",
       inputSchema: GetKnowledgeGapsArgs.shape,
       annotations: READ,
     },
-    async (args): Promise<GleapApiResponse> => {
-      const result = await gleapGetData("/contentsuggestions", { params: { status: "pending", limit: Math.min(args.limit ?? 20, 50), skip: 0 } });
-      const error = errorOf(result);
-      if (error) return error;
-      const data: any = dataOf(result) ?? {};
-      const suggestions: any[] = Array.isArray(data.suggestions) ? data.suggestions : [];
-      const rows = suggestions.map((suggestion) => ({
-        id: suggestion?._id ?? suggestion?.id ?? null,
-        kind: suggestion?.kind ?? null,
-        question: clip(suggestion?.proposedQuestion, 300),
-        proposedAnswer: clip(suggestion?.proposedAnswer, 500),
-        kaiOutcome: suggestion?.aiOutcome ?? null,
-        askedTimes: Number(suggestion?.supportCount ?? 1),
-        topic: suggestion?.topic ?? null,
-        article: suggestion?.targetArticle ?? null,
-        change: clip(suggestion?.changeSummary, 200) || null,
-      }));
-      return wrapResponse({ results: rows, count: rows.length, pending: data.pendingCount ?? rows.length, type: "knowledge_gap_list" });
-    },
+    getKnowledgeGaps,
   );
 
   server.registerTool(

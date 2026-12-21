@@ -1,8 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { DismissKnowledgeGapsArgs, SaveKnowledgeAnswersArgs } from "../schemas/knowledgeTodo.schema.js";
+import { DismissKnowledgeGapsArgs, MAX_CONVERSATIONS, MAX_GAPS, SaveKnowledgeAnswersArgs } from "../schemas/knowledgeTodo.schema.js";
 import type { GleapApiResponse } from "../types/index.js";
 import { gleapPost, validationErrorResponse, wrapResponse } from "../utils/api.js";
-import { countOf, isRecord } from "../utils/unknownValues.js";
+import { countOf, failed, isRecord } from "../utils/unknownValues.js";
 
 // A repeat with the same arguments changes nothing more: a saved answer is skipped, a dismissed one stays dismissed.
 const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -20,7 +20,14 @@ const WHY: Record<string, string> = {
   failed: "Gleap could not save it. Try this one again later.",
 };
 
-const failed = (response: GleapApiResponse) => response.isError === true || (isRecord(response.structuredContent) && response.structuredContent.error === true);
+// Only short strings from the API's lists reach the model, never more than the call could name.
+const TEXT_CHARS = 300;
+const textsOf = (value: unknown, max: number): string[] =>
+  (Array.isArray(value) ? value : [])
+    .filter((item): item is string => typeof item === "string")
+    .slice(0, max)
+    .map((text) => (text.length > TEXT_CHARS ? `${text.slice(0, TEXT_CHARS - 1)}…` : text));
+
 
 const answersResultOf = (data: Record<string, unknown>) => {
   const results = (Array.isArray(data.results) ? data.results : []).filter(isRecord).map((row) => {
@@ -84,9 +91,9 @@ export const registerKnowledgeTodoTools = (server: McpServer) => {
         type: "knowledge_gaps_dismissed",
         gaps: countOf(data.gaps),
         conversations: countOf(data.conversations),
-        notFound: Array.isArray(data.notFound) ? data.notFound : [],
-        gapsNotFound: Array.isArray(data.gapsNotFound) ? data.gapsNotFound : [],
-        skipped: Array.isArray(data.skipped) ? data.skipped : [],
+        notFound: textsOf(data.notFound, MAX_CONVERSATIONS),
+        gapsNotFound: textsOf(data.gapsNotFound, MAX_GAPS),
+        skipped: textsOf(data.skipped, MAX_CONVERSATIONS + MAX_GAPS),
         left: countOf(data.left),
       });
     },

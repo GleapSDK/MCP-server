@@ -8,6 +8,9 @@ const TICKET_ID = z
 
 /** The Server's limit per call: the copied prompt lists at most 20 conversations. */
 export const MAX_ANSWERS = 20;
+/** Per dismiss call. */
+export const MAX_CONVERSATIONS = 50;
+export const MAX_GAPS = 20;
 
 export const SaveKnowledgeAnswersArgs = z.object({
   answers: z
@@ -36,7 +39,7 @@ const DISMISSABLE_REASONS = ["customer_data", "person_needed"] as const;
 export const DismissKnowledgeGapsArgs = z.object({
   conversations: z
     .array(TICKET_ID)
-    .max(50)
+    .max(MAX_CONVERSATIONS)
     .optional()
     .describe("Conversations that need no answer (a test, spam, not a support question): they leave the to dos, counted as \"The customer wanted a person\". At most 50."),
   gaps: z
@@ -48,7 +51,7 @@ export const DismissKnowledgeGapsArgs = z.object({
         need: z.string().min(1).max(200).describe("The gap's name exactly as the to do shows it, e.g. \"ticket records\"."),
       }),
     )
-    .max(20)
+    .max(MAX_GAPS)
     .optional()
     .describe("Whole gaps of Connect a data source or Teach skills the team will not fix. At most 20."),
 });

@@ -27,7 +27,8 @@ import {
   validationErrorResponse,
   wrapResponse,
 } from "../utils/api.js";
-import { isRecord } from "../utils/unknownValues.js";
+import { failed, isRecord } from "../utils/unknownValues.js";
+import { settleWithin } from "../utils/settleWithin.js";
 
 /**
  * Kai Operator's toolbox (plan 2026-10-24, "What it can do"): a batch of tickets in one call, a
@@ -43,7 +44,9 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: tru
 type Result = { error: GleapApiResponse } | { data: unknown };
 const errorOf = (result: Result) => ("error" in result ? result.error : null);
 const dataOf = (result: Result): any => ("data" in result ? result.data : null);
-const failed = (response: GleapApiResponse) => response.isError === true || (response.structuredContent as any)?.error === true;
+// The Overview's ranking is extra: when it is slow (its retries included), the questions go out without it.
+const OVERVIEW_WAIT_MS = 6_000;
+const OVERVIEW_TOO_SLOW: Result = { error: { isError: true, content: [], structuredContent: { error: true, status: null } } };
 
 const OFFICE_HOURS_FIELDS = ["openingTimes", "timezone", "alwaysOnline"] as const;
 const SLA_DEADLINE = "slaOptions.defaultSla";
@@ -107,7 +110,7 @@ const clip = (text: unknown, max: number) => {
 const getKnowledgeGaps = async (args: z.infer<typeof GetKnowledgeGapsArgs>): Promise<GleapApiResponse> => {
   const [result, overview] = await Promise.all([
     gleapGetData("/contentsuggestions", { params: { status: "pending", limit: Math.min(args.limit ?? 20, 50), skip: 0 } }),
-    gleapGetData("/knowledgeoverview/suggestions"),
+    settleWithin({ promise: gleapGetData("/knowledgeoverview/suggestions"), ms: OVERVIEW_WAIT_MS, fallback: OVERVIEW_TOO_SLOW }),
   ]);
   const error = errorOf(result);
   if (error) return error;

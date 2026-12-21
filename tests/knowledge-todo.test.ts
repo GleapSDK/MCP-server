@@ -116,6 +116,26 @@ describe("save_knowledge_answers saves the planned right answers on the Knowledg
   });
 });
 
+describe("a ticket id with the \"#\" Gleap shows before it", () => {
+  test("goes to Gleap without the \"#\", for saving and for dismissing", async () => {
+    await call("save_knowledge_answers", { answers: [{ ticketId: `#${SAVED}`, answer: RIGHT }] });
+    await call("dismiss_knowledge_gaps", { conversations: [`#${ANSWERED}`] });
+    const [saveBody, dismissBody] = sent.map((request) => Object(request.body));
+    assert.equal(saveBody.answers?.[0]?.ticketId, SAVED);
+    assert.deepEqual(dismissBody.conversations, [ANSWERED]);
+  });
+});
+
+describe("save_knowledge_answers passes on only short texts from Gleap", () => {
+  test("a row whose id or status is not a string keeps neither", async () => {
+    replies[ANSWERS] = { results: [{ ticketId: { _id: SAVED, secret: "a whole document" }, status: ["saved"] }], saved: 1, changed: 0, skipped: 0, left: 0 };
+    const { structured } = await call("save_knowledge_answers", { answers: [{ ticketId: SAVED, answer: RIGHT }] });
+    const [row] = rowsOf(structured.results);
+    assert.equal(row?.ticketId, null);
+    assert.equal(row?.status, null);
+  });
+});
+
 describe("dismiss_knowledge_gaps passes on only short texts from Gleap", () => {
   test("the lists in its result keep strings only, each clipped, at most as many as the call could name", async () => {
     replies[DISMISS] = {

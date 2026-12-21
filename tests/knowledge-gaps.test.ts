@@ -2,7 +2,7 @@
 // the single questions Kai Support could not answer. A caller who may not read the Overview, or an API that does not
 // have it yet, still gets the questions. Drives the real SDK server over an in-memory transport.
 import assert from "node:assert/strict";
-import { beforeEach, describe, test } from "node:test";
+import { beforeEach, describe, mock, test } from "node:test";
 import axios, { AxiosError } from "axios";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -58,11 +58,13 @@ const conflict = {
 let sent: Sent[];
 let overview: unknown;
 let failing: Record<string, number>;
+let overviewHangs: boolean;
 
 beforeEach(() => {
   sent = [];
   overview = { items: [fixArticles, conflict], openCount: 2, setAside: [] };
   failing = {};
+  overviewHangs = false;
   axios.defaults.adapter = async (config) => {
     const method = `${config.method ?? "get"}`;
     const url = `${config.url ?? ""}`;
@@ -73,6 +75,7 @@ beforeEach(() => {
       throw new AxiosError("Request failed", "ERR_BAD_REQUEST", config, null, response);
     }
     if (url === GAPS) return { data: { suggestions: [gap], pendingCount: 31 }, status: 200, statusText: "OK", headers: {}, config };
+    if (url === OVERVIEW && overviewHangs) return new Promise(() => {});
     if (url === OVERVIEW) return { data: overview, status: 200, statusText: "OK", headers: {}, config };
     throw new Error(`unexpected request ${method} ${url}`);
   };
@@ -170,6 +173,25 @@ describe("get_knowledge_gaps reads the Overview's suggestions and the single que
     assert.equal(listOf(structured.results).length, 1);
     assert.deepEqual(structured.suggestions, []);
     assert.match(`${structured.suggestionsUnavailable}`, /manage/i);
+  });
+
+  test("the Overview does not answer -> the questions still go out after a short wait, no suggestions", { timeout: 5_000 }, async () => {
+    overviewHangs = true;
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const answer = call();
+      for (let waited = 0; waited < 10_000; waited += 500) {
+        await new Promise((resolve) => setImmediate(resolve));
+        mock.timers.tick(500);
+      }
+      const { isError, structured } = await answer;
+      assert.equal(isError, false);
+      assert.equal(listOf(structured.results).length, 1);
+      assert.deepEqual(structured.suggestions, []);
+      assert.equal(typeof structured.suggestionsUnavailable, "string");
+    } finally {
+      mock.timers.reset();
+    }
   });
 
   test("an API without the Overview -> the questions, no suggestions", async () => {

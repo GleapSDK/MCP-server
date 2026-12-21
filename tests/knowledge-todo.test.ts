@@ -110,8 +110,24 @@ describe("save_knowledge_answers saves the planned right answers on the Knowledg
 
   test("a person who may not manage knowledge gets an error that says so", async () => {
     failing[ANSWERS] = 403;
-    const { isError } = await call("save_knowledge_answers", { answers: [{ ticketId: SAVED, answer: RIGHT }] });
+    const { isError, text } = await call("save_knowledge_answers", { answers: [{ ticketId: SAVED, answer: RIGHT }] });
     assert.equal(isError, true);
+    assert.match(text, /Permission denied/);
+  });
+});
+
+describe("the knowledge to do tools tell clients what they change", () => {
+  test("saving can overwrite a teammate's answer (replace), so it is marked destructive; dismissing is not", async () => {
+    const server = new McpServer({ name: "gleap-mcp-test", version: "0.0.0" });
+    registerKnowledgeTodoTools(server);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const { tools } = await client.listTools();
+    const hintOf = (name: string) => tools.find((tool) => tool.name === name)?.annotations?.destructiveHint;
+    assert.equal(hintOf("save_knowledge_answers"), true);
+    assert.equal(hintOf("dismiss_knowledge_gaps"), false);
   });
 });
 

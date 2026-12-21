@@ -33,8 +33,8 @@ const answersResultOf = (data: Record<string, unknown>) => {
   const results = (Array.isArray(data.results) ? data.results : []).filter(isRecord).map((row) => {
     const skip = typeof row.skip === "string" ? row.skip : null;
     return {
-      ticketId: row.ticketId,
-      status: row.status,
+      ticketId: typeof row.ticketId === "string" ? row.ticketId : null,
+      status: typeof row.status === "string" ? row.status : null,
       ...(skip ? { skip, why: WHY[skip] ?? "Skipped." } : {}),
       ...(typeof row.snippetId === "string" ? { snippetId: row.snippetId } : {}),
     };

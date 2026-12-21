@@ -4,6 +4,7 @@ import { z } from "zod";
 const TICKET_ID = z
   .string()
   .regex(/^#?[a-f0-9]{24}$/i, "a ticket id: 24 hex characters")
+  .transform((id) => id.replace(/^#/, ""))
   .describe("The conversation's ticket id (24 hex characters), as get_ticket_messages and the to do list give it.");
 
 /** The Server's limit per call: the copied prompt lists at most 20 conversations. */

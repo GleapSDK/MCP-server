@@ -38,7 +38,7 @@ export const DismissKnowledgeGapsArgs = z.object({
     .array(TICKET_ID)
     .max(50)
     .optional()
-    .describe("Conversations that need no answer (a test, spam, not a support question): they move to \"No support question\". At most 50."),
+    .describe("Conversations that need no answer (a test, spam, not a support question): they leave the to dos, counted as \"The customer wanted a person\". At most 50."),
   gaps: z
     .array(
       z.object({

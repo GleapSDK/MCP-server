@@ -67,7 +67,7 @@ export const registerKnowledgeTodoTools = (server: McpServer) => {
     {
       title: "Dismiss Knowledge Gaps",
       description:
-        "Take what needs no answer off the Knowledge to dos in Gleap, as the Dismiss button does: conversations that were a test, spam or no support question move to \"No support question\", and whole gaps of Connect a data source or Teach skills the team will not fix leave their to do. No ticket is closed or changed. Only after the person agreed. Returns how many were dismissed and which conversations were not on the to dos. To give a conversation the right answer instead, use save_knowledge_answers.",
+        "Take what needs no answer off the Knowledge to dos in Gleap, as the Dismiss button does: conversations that were a test, spam or no support question leave the to dos (the report then counts them as \"The customer wanted a person\"), and whole gaps of Connect a data source or Teach skills the team will not fix leave their to do. No ticket is closed or changed. Only after the person agreed. Returns how many were dismissed and which conversations were not on the to dos. To give a conversation the right answer instead, use save_knowledge_answers.",
       inputSchema: DismissKnowledgeGapsArgs.shape,
       annotations: WRITE,
     },

@@ -60,7 +60,7 @@ const rankedSuggestionsOf = (overview: Result): Record<string, unknown> => {
   const { projectId } = getCredsOrThrow();
   return {
     ...overviewSuggestionsOf("data" in overview ? overview.data : null),
-    suggestionsUrl: `${GLEAP_DASHBOARD_BASE}/projects/${projectId}/aiteam/overview?tab=suggestions`,
+    suggestionsUrl: `${GLEAP_DASHBOARD_BASE}/projects/${projectId}/aiteam/knowledge?tab=todo`,
   };
 };
 

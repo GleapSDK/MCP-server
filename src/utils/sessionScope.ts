@@ -24,8 +24,7 @@ import { getCredsOrThrow, getRunTicketPin, getScopeTicket, getSessionScope } fro
  *  2. TICKET-ASSERTED: any tool whose args carry a string `ticketId` runs
  *     only after the target ticket is confirmed to belong to the scoped
  *     session ("my other ticket" works; other customers' tickets do not),
- *     or to be the ticket the run serves (`x-gleap-scope-ticket`) or a
- *     feature request linked to it.
+ *     or to be the ticket the run serves (`x-gleap-scope-ticket`).
  *  3. Everything else is refused — contacts, companies, pipelines, surveys,
  *     statistics, ticket searches, multi-ticket operations, and any tool
  *     added later that nobody classified.
@@ -147,18 +146,13 @@ const sessionIdOf = (session: unknown): string | null => {
 };
 
 /** The fields of a ticket (GET /tickets/{id}) the ownership check reads. */
-type TicketOwnerFields = { _id?: unknown; id?: unknown; type?: unknown; session?: unknown; linkedTickets?: unknown };
-
-const linkedTicketIdsOf = (ticket: TicketOwnerFields): string[] =>
-  Array.isArray(ticket.linkedTickets)
-    ? ticket.linkedTickets.map(sessionIdOf).filter((id): id is string => !!id)
-    : [];
+type TicketOwnerFields = { _id?: unknown; id?: unknown; session?: unknown };
 
 /**
- * May the scoped run act on this ticket? Its own customer's ticket, the ticket
- * the run serves (by any id form the API resolves), or a feature request linked
- * to that ticket (the roadmap item the run filed or found). A conversation of
- * another customer linked to it is not: links do not carry customer data over.
+ * May the scoped run act on this ticket? Its own customer's ticket, or the
+ * ticket the run serves by any id form the API resolves. Tickets linked to it
+ * are not: a linked feature request carries other customers' upvotes, a linked
+ * conversation another customer's messages (roadmap items have their own tools).
  */
 const ownsTicket = ({
   ticket,
@@ -171,9 +165,7 @@ const ownsTicket = ({
 }): boolean => {
   const sessionId = sessionIdOf(ticket.session);
   if (sessionId && sessionId === sessionScope) return true;
-  if (!scopeTicket) return false;
-  if (sessionIdOf(ticket) === scopeTicket) return true;
-  return ticket.type === "FEATURE_REQUEST" && linkedTicketIdsOf(ticket).includes(scopeTicket);
+  return !!scopeTicket && sessionIdOf(ticket) === scopeTicket;
 };
 
 /**

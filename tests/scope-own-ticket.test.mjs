@@ -3,9 +3,9 @@
 // scope. Ticket #275413: the customer was unverified, so the Server scoped the
 // run to no customer (the all-zero session), and create_feature_request with
 // the run's own ticket in linkedTicketIds was refused as "a different
-// customer". Another customer's ticket stays refused, a feature request linked
-// to the run's ticket is the run's roadmap item, and a linked conversation of
-// another customer is not.
+// customer". Another customer's ticket stays refused, also one linked to the
+// run's ticket: a linked feature request carries other customers' upvotes, and
+// roadmap items have their own tools (get_feature_request).
 import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import axios from 'axios';
@@ -154,11 +154,17 @@ describe('scope: the run may act on its own ticket', () => {
       assert.equal(posts()[0].body.customerEmail, 'customer@acme.test');
     });
 
-    test('a feature request linked to the run ticket -> a ticket-id tool runs on it', async () => {
-      const result = await call('get_ticket_activity_log', { ticketId: LINKED_FR }, verified);
-
-      assert.ok(!result.isError);
-      assert.ok(requests.some((request) => request.url === `${API}/tickets/${LINKED_FR}/activity-logs`));
+    test('a feature request of others linked to the run ticket -> refused for reads and writes', async () => {
+      for (const [name, args] of [
+        ['get_ticket', { ticketId: LINKED_FR }],
+        ['get_ticket_activity_log', { ticketId: LINKED_FR }],
+        ['update_ticket', { ticketId: LINKED_FR, title: 'Renamed' }],
+      ]) {
+        const result = await call(name, args, verified);
+        assert.equal(result.isError, true, name);
+        assert.match(result.content[0].text, /different customer/, name);
+      }
+      assert.deepEqual(requests.filter((request) => request.url !== `${API}/tickets/${LINKED_FR}`), []);
     });
 
     test("another customer's conversation linked to the run ticket -> refused", async () => {

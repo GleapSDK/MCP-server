@@ -3,6 +3,7 @@ import {
   CreateHelpCenterArticleArgs,
   CreateHelpCenterCollectionArgs,
   GetHelpCenterArticleArgs,
+  helpCenterArticleIdOf,
   GetHelpCenterArticlesArgs,
   GetHelpCenterCollectionsArgs,
   GetHelpCenterCollectionsTreeArgs,
@@ -195,7 +196,7 @@ export const registerHelpCenterTools = (server: McpServer) => {
     "get_help_center_article",
     {
       title: "Get Help Center Article",
-      description: "Retrieve a specific help center article by ID.",
+      description: "Retrieve a specific help center article by its ID (a knowledge search's art<id> works too); the collection ID is optional.",
       inputSchema: GetHelpCenterArticleArgs.shape,
       annotations: {
         readOnlyHint: true,
@@ -207,8 +208,15 @@ export const registerHelpCenterTools = (server: McpServer) => {
       helpcenterCollectionId,
       helpcenterArticleId,
     }): Promise<GleapApiResponse> => {
+      const articleId = encodeURIComponent(
+        helpCenterArticleIdOf(helpcenterArticleId),
+      );
+      // The route reads the article by its id alone; the collection segment only has to be present.
+      const collectionId = encodeURIComponent(
+        helpcenterCollectionId?.trim() || articleId,
+      );
       return gleapGet(
-        `/helpcenter/collections/${helpcenterCollectionId}/articles/${helpcenterArticleId}`,
+        `/helpcenter/collections/${collectionId}/articles/${articleId}`,
       );
     },
   );

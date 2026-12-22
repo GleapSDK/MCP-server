@@ -67,9 +67,20 @@ export const GetHelpCenterArticlesArgs = z.object({
 export const GetHelpCenterArticleArgs = z.object({
   helpcenterCollectionId: z
     .string()
-    .describe("The ID of the help center collection"),
-  helpcenterArticleId: z.string().describe("The ID of the article to retrieve"),
+    .optional()
+    .describe(
+      "The ID of the article's collection. Optional: the article is found by its own ID.",
+    ),
+  helpcenterArticleId: z
+    .string()
+    .describe(
+      "The article's 24-character ID. A knowledge search's source ID (art<id>) works too.",
+    ),
 });
+
+/** The article's own id: a knowledge search names articles `art<id>`. */
+export const helpCenterArticleIdOf = (value: string): string =>
+  value.trim().replace(/^art(?=[a-f0-9]{24}$)/i, "");
 
 // --- Create/update collection ---
 

@@ -9,6 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { registerToolboxTools } from "./toolbox.tool.js";
 import { runWithCreds } from "../utils/credentials.js";
+import { isRecord } from "../utils/unknownValues.js";
 
 type Sent = { method: string; url: string; params: Record<string, unknown>; body: unknown };
 type Change = { key: string; value: unknown };
@@ -244,4 +245,37 @@ describe("bulk_update_tickets untag takes tags off through the bulk route", () =
     assert.match(result.text, /untag needs tags/);
     assert.equal(sent.length, 0);
   });
+});
+
+describe("bulk_update_tickets changes every ticket a filter matches", () => {
+  const filter = { type: "INQUIRY", status: "OPEN", title: "Refund, please?", createdAtFrom: "2026-01-05T00:00:00.000Z" };
+  const selectionOf = (body: unknown): Record<string, unknown> => (isRecord(body) && isRecord(body.selection) ? body.selection : {});
+
+  test("one bulk request with the filter as the server's query, no ids", async () => {
+    const result = await call("bulk_update_tickets", { filter, action: "close" });
+    assert.equal(result.isError, false, result.text);
+    assert.equal(writes().length, 1);
+    const selection = selectionOf(writes()[0]?.body);
+    assert.deepEqual(Object.keys(selection), ["query"]);
+    const query = isRecord(selection.query) ? selection.query : {};
+    assert.equal(query.type, "INQUIRY");
+    assert.equal(query.status, "OPEN");
+    assert.deepEqual(JSON.parse(`${query.filter}`), { title: "Refund, please?", createdAt: { $gte: "2026-01-05T00:00:00.000Z" } });
+    assert.match(result.text, /Changed 1 ticket of 2/);
+  });
+
+  const refused: Array<[string, Record<string, unknown>]> = [
+    ["a field the filter does not know (it would match more than asked)", { filter: { ...filter, titel: "Refund" }, action: "close" }],
+    ["a filter that narrows nothing beyond its lane", { filter: { type: "INQUIRY", status: "OPEN" }, action: "close" }],
+    ["several boards in one filter", { filter: { ...filter, type: "INQUIRY,BUG" }, action: "close" }],
+    ["ids and a filter together", { filter, ticketIds: ["a".repeat(24)], action: "close" }],
+    ["neither ids nor a filter", { action: "close" }],
+  ];
+  for (const [name, args] of refused) {
+    test(`${name} -> refused, nothing sent`, async () => {
+      const result = await call("bulk_update_tickets", args);
+      assert.equal(result.isError, true);
+      assert.equal(sent.length, 0);
+    });
+  }
 });

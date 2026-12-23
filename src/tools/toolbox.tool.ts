@@ -17,7 +17,7 @@ import {
 } from "../schemas/toolbox.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { getCredsOrThrow } from "../utils/credentials.js";
-import { type BulkResultRow, bulkResultMessage, missingBulkField } from "../utils/bulkTickets.js";
+import { type BulkResultRow, bulkResultMessage, bulkSelectionOf, NO_TICKET_MATCHED } from "../utils/bulkTickets.js";
 import { overviewSuggestionsOf, suggestionsUnavailableOf } from "../utils/knowledgeGaps.js";
 import { REMOVED_TOOL_ANNOTATIONS, removedToolResponse } from "../utils/removedTool.js";
 import {
@@ -136,14 +136,13 @@ export const registerToolboxTools = (server: McpServer) => {
     {
       title: "Bulk Update Tickets",
       description:
-        "Change many tickets in one call: tag, untag (take a tag off), close, assign, move to a team, set a priority, snooze or archive. Use it whenever two or more tickets change the same way (\"tag every refund ticket with refund\"): find them first (search_tickets / find_tickets), then pass every id. Respects each ticket's board and the person's access; tickets that already have a tag, that lack the tag to take off, or whose board lacks the priority, are skipped and counted.",
+        "Change many tickets in one call: tag, untag (take a tag off), close, assign, move to a team, set a priority, snooze or archive. Use it whenever two or more tickets change the same way (\"tag every refund ticket with refund\"): find them first (search_tickets / find_tickets), then pass every id. When the tickets share fields (a title, a tag, a creation time, an assignee), pass `filter` instead of ids: one call changes all that match, hundreds or thousands too. Respects each ticket's board and the person's access; tickets that already have a tag, that lack the tag to take off, or whose board lacks the priority, are skipped and counted.",
       inputSchema: BulkUpdateTicketsArgs.shape,
       annotations: { ...WRITE, destructiveHint: true },
     },
     async (args): Promise<GleapApiResponse> => {
-      const ids = [...new Set(args.ticketIds)];
-      const missing = missingBulkField(args);
-      if (missing) return validationErrorResponse(`${args.action} needs ${missing}.`);
+      const chosen = bulkSelectionOf(args);
+      if ("problem" in chosen) return validationErrorResponse(chosen.problem);
       const payloads: Array<Record<string, unknown>> =
         args.action === "tag" || args.action === "untag"
           ? (args.tags ?? []).map((tag) => ({ tag }))
@@ -158,7 +157,7 @@ export const registerToolboxTools = (server: McpServer) => {
             ];
       const results: BulkResultRow[] = [];
       for (const payload of payloads) {
-        const response = await gleapPut("/tickets/bulk", { action: args.action, selection: { ids }, payload });
+        const response = await gleapPut("/tickets/bulk", { action: args.action, selection: chosen.selection, payload });
         if (failed(response)) return response;
         const data: any = response.structuredContent ?? {};
         results.push({
@@ -168,11 +167,12 @@ export const registerToolboxTools = (server: McpServer) => {
           skipped: Number(data.skippedCount ?? 0),
         });
       }
+      const total = chosen.count ?? Math.max(0, ...results.map((row) => row.matched));
       return wrapResponse({
         action: args.action,
-        tickets: ids.length,
+        tickets: total,
         results,
-        message: bulkResultMessage({ action: args.action, results, total: ids.length }),
+        message: total === 0 ? NO_TICKET_MATCHED : bulkResultMessage({ action: args.action, results, total }),
       });
     },
   );

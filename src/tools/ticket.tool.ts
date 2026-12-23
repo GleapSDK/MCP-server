@@ -32,15 +32,16 @@ import {
   decorateTicket,
   getBoardContext,
   parsePriorities,
-  resolvePriorityFilter,
 } from "../utils/boardMeta.js";
 import {
+  compactTicket,
   projectList,
   projectSingle,
   slimTicket,
   slimTicketSearchHit,
 } from "../utils/projections.js";
 import { assigneeSummary } from "../utils/ticketFields.js";
+import { findTicketsParams } from "../utils/ticketFilter.js";
 
 /**
  * The lane a ticket takes when update_ticket moves it to another board. The REST update stores
@@ -104,7 +105,7 @@ export const registerTicketTools = (server: McpServer) => {
     {
       title: "Find Tickets",
       description:
-        "List/FILTER tickets by structured fields (status, assignee, priority, tags, date range) — NOT free-text; for keyword search use search_tickets instead, and don't call both for the same intent. Archived tickets are left out unless includeArchived is true — set it for reports and complete counts. Returns lightweight summaries (id, title, status + human-readable statusLabel, priority + priorityLabel, assignee, tags, AI summary, form data, timestamps, dashboardUrl). Text fields in formData come as plain text, cut at 1000 characters with an ellipsis: never write them back with update_ticket, which takes only the fields that change. Call `get_ticket` afterwards for a match whose full content and conversation you need.",
+        "List/FILTER tickets by structured fields (status, assignee, priority, tags, exact title, date range) — NOT free-text; for keyword search use search_tickets instead, and don't call both for the same intent. Archived tickets are left out unless includeArchived is true — set it for reports and complete counts. Returns lightweight summaries (id, title, status + human-readable statusLabel, priority + priorityLabel, assignee, tags, AI summary, form data, timestamps, dashboardUrl). Text fields in formData come as plain text, cut at 1000 characters with an ellipsis: never write them back with update_ticket, which takes only the fields that change. Call `get_ticket` afterwards for a match whose full content and conversation you need. `totalCount` says how many match in all. For more than about 20 tickets set `compact`, so a page is not cut. To change every ticket that matches, do not collect ids: give the same fields to bulk_update_tickets as its `filter`.",
       inputSchema: FindTicketsArgs.shape,
       annotations: {
         readOnlyHint: true,
@@ -112,48 +113,11 @@ export const registerTicketTools = (server: McpServer) => {
         openWorldHint: false,
       },
     },
-    async ({
-      status,
-      type,
-      processingUser,
-      priority,
-      tags,
-      skip = 0,
-      limit = 10,
-      sort,
-      createdAtFrom,
-      createdAtTo,
-      updatedAtFrom,
-      updatedAtTo,
-      includeArchived,
-    }): Promise<GleapApiResponse> => {
+    async (args): Promise<GleapApiResponse> => {
       const board = await getBoardContext();
-      const params = buildParams({
-        skip,
-        limit,
-        status,
-        type,
-        // The query parser filters on raw ticket fields — the assignee lives
-        // on `processingUser`; an `assignee` key silently matches nothing.
-        processingUser,
-        // The filter matches the stored key: titles / lowercase → keys.
-        priority: resolvePriorityFilter(board, priority),
-        tags,
-        sort,
-        // Date ranges use the REST query parser's operator syntax: it rejoins
-        // `${key}=${value}`, so a key like "createdAt>" becomes "createdAt>=value"
-        // → an inclusive ($gte/$lte) bound. The old startDate/endDate keys are
-        // not fields on /tickets, so they matched zero tickets.
-        "createdAt>": createdAtFrom,
-        "createdAt<": createdAtTo,
-        "updatedAt>": updatedAtFrom,
-        "updatedAt<": updatedAtTo,
-        // Archived and live tickets together (archived=true would mean archived only).
-        ignoreArchived: includeArchived ? "true" : undefined,
-      });
-      const response = await gleapGet("/tickets", { params });
+      const response = await gleapGet("/tickets", { params: findTicketsParams(args, board) });
       return projectList(response, (ticket) =>
-        decorateTicket(board, slimTicket(ticket)),
+        args.compact ? compactTicket(ticket) : decorateTicket(board, slimTicket(ticket)),
       );
     },
   );

@@ -1,6 +1,7 @@
 // bulk_update_tickets (tools/toolbox.tool.ts): the argument each action needs, and the sentence its result reads as.
 import type { z } from "zod";
 import type { BulkUpdateTicketsArgs } from "../schemas/toolbox.schema.js";
+import { bulkQueryOf } from "./ticketFilter.js";
 
 type BulkArgs = z.infer<typeof BulkUpdateTicketsArgs>;
 
@@ -17,6 +18,22 @@ export const missingBulkField = (args: BulkArgs): string | null => {
   const need = needs[args.action];
   return need && !need[1] ? need[0] : null;
 };
+
+type BulkSelection = { ids: string[] } | { query: ReturnType<typeof bulkQueryOf> };
+
+/** The bulk route's selection: the named tickets (`count` of them), or all a filter matches (the route's answer counts them). */
+export const bulkSelectionOf = (args: BulkArgs): { selection: BulkSelection; count: number | null } | { problem: string } => {
+  const { ticketIds, filter } = args;
+  const missing = missingBulkField(args);
+  if (missing) return { problem: `${args.action} needs ${missing}.` };
+  if (ticketIds && filter) return { problem: "Give either ticketIds or filter, not both." };
+  if (filter) return { selection: { query: bulkQueryOf(filter) }, count: null };
+  if (!ticketIds) return { problem: "Say which tickets: ticketIds, or a filter that matches them." };
+  const ids = [...new Set(ticketIds)];
+  return { selection: { ids }, count: ids.length };
+};
+
+export const NO_TICKET_MATCHED = "Nothing changed: no live ticket matches this filter, or the person may not change tickets on that board. Check the fields with find_tickets.";
 
 export type BulkResultRow = { tag?: string; matched: number; changed: number; skipped: number };
 

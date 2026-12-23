@@ -72,7 +72,7 @@ The deep link that starts a session carries only one line with the session id. T
 | Tool | Description |
 |------|-------------|
 | `search_tickets` | Full-text search across tickets |
-| `find_tickets` | Filter tickets by status, priority, assignee, tags, date |
+| `find_tickets` | Filter tickets by status, priority, assignee, tags, exact title, date; `compact` lists many in short rows |
 | `get_ticket` | Get a specific ticket by ID |
 | `create_ticket` | Create a new ticket |
 | `get_ticket_types` | List ticket types with their custom fields, status lanes and priorities |

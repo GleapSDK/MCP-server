@@ -8,6 +8,8 @@ import {
   DEFAULT_STYLE_BY_KIND, EMAIL_KINDS, EMAIL_STYLES, EmailKind, EmailStyle, KAI_DEFAULTS, KAI_SOURCES, KaiInput,
   defaultTracking, emailKind, kaiProblem, lookView, mergeKai, storedEmailStyle, templateIdOf, trackingForStyleChange,
 } from "../utils/emailKinds.js";
+import { customSender, customSenderUpdate } from "../schemas/emailSender.schema.js";
+import { type CustomSender, customSenderFields } from "../utils/emailSender.js";
 import { IMAGE_NODE_HELP, localizedImageNodeProblems, resolveImageUrl } from "../utils/images.js";
 import { projectList, slimNews } from "../utils/projections.js";
 
@@ -109,12 +111,13 @@ const kaiUpdate = z.object({
 
 // -------- Schemas --------
 
-const CreateNewsletterDraftArgs = CreateDraftArgs.extend({ ...lookFields, preheader: preheader.optional() }).strict();
+const CreateNewsletterDraftArgs = CreateDraftArgs.extend({ ...lookFields, preheader: preheader.optional(), customSender: customSender.optional() }).strict();
 const GetDraftArgs = z.object({ draftId }).strict();
 const UpdateDraftArgs = CreateDraftArgs.partial().extend({ draftId }).strict();
 const UpdateNewsletterDraftArgs = UpdateDraftArgs.extend({
   ...lookFields,
   preheader: preheader.nullable().optional().describe(`${preheader.description} null removes it.`),
+  customSender: customSenderUpdate,
 }).strict();
 const UpdateNewsDraftArgs = UpdateDraftArgs.extend({
   coverImageUrl: coverImageUrl.nullable().optional().describe(`${coverImageUrl.description} null removes the cover.`),
@@ -132,6 +135,7 @@ const CreateEmailArgs = z.object({
   subject: localizedSubject.optional().describe('Localized subject, e.g. { "en": "Weekly update" }. Required for newsletter and automated; for kai only the fallback email uses it.'),
   message: localizedMessage.optional().describe(`Localized TipTap body. Required for newsletter and automated; for kai only the fallback email uses it. ${IMAGE_NODE_HELP}`),
   sender: contentFields.sender,
+  customSender: customSender.optional(),
   delivery: z.enum(["one_off", "triggered"]).optional().describe(
     "Only matters for kind kai: one_off sends once to the audience when published, triggered (default) sends per contact on a trigger set with configure_email_automation. newsletter is always one_off, automated always triggered.",
   ),
@@ -148,6 +152,7 @@ const UpdateEmailArgs = z.object({
   sender: contentFields.sender,
   ...lookFields,
   preheader: preheader.nullable().optional().describe(`${preheader.description} null removes it.`),
+  customSender: customSenderUpdate,
   emailCategory: emailCategory.optional(),
   kai: kaiUpdate.optional(),
 }).strict();
@@ -179,7 +184,7 @@ const publishedEditProblem = (data: Record<string, any>, hasKaiChange: boolean):
     return `This email is ${String(data.status)}; only drafts and live or paused automated emails can be revised.`;
   }
   if (hasKaiChange) {
-    return "The Kai-written config (kai) of a published email cannot be changed here: emails Kai already wrote or holds for review would keep the old instructions. Change it in the Gleap dashboard. Subject, message, preheader, sender, name, look and emailCategory can be edited here without pausing.";
+    return "The Kai-written config (kai) of a published email cannot be changed here: emails Kai already wrote or holds for review would keep the old instructions. Change it in the Gleap dashboard. Subject, message, preheader, sender, customSender, name, look and emailCategory can be edited here without pausing.";
   }
   return null;
 };
@@ -240,7 +245,10 @@ function reviewResponse(
 // Email endpoints do not canonicalize bare locale maps, unlike the news endpoint.
 // `keepStatus` leaves status out: an edit of a published email never changes it
 // (status draft would unpublish a live email and drop its queued sends).
-function draftBody(args: { name?: string; subject?: unknown; message?: unknown; sender?: string; preheader?: unknown }, keepStatus = false) {
+function draftBody(
+  args: { name?: string; subject?: unknown; message?: unknown; sender?: string; preheader?: unknown; customSender?: CustomSender | null },
+  { keepStatus = false, storedConfig }: { keepStatus?: boolean; storedConfig?: unknown } = {},
+) {
   return {
     ...buildParams({
       name: args.name,
@@ -250,6 +258,7 @@ function draftBody(args: { name?: string; subject?: unknown; message?: unknown; 
       status: keepStatus ? undefined : "draft",
     }),
     ...(args.preheader === null ? { preheader: null } : args.preheader ? { preheader: { localized: args.preheader } } : {}),
+    ...customSenderFields(args.customSender, storedConfig),
   };
 }
 
@@ -417,7 +426,7 @@ export function registerMarketingDraftTools(server: McpServer) {
       // Images are resolved only after the draft checks: an import stores a file.
       const images = await imageFields(changes);
       if ("error" in images) return images.error;
-      const body = { ...draftBody(changes as Parameters<typeof draftBody>[0]), ...look, ...images.fields };
+      const body = { ...draftBody(changes as Parameters<typeof draftBody>[0], { storedConfig: data.config }), ...look, ...images.fields };
       return reviewResponse(await gleapPut(`${path}/${draftId}`, body), email,
         (saved) => hasExpectedType(saved, email) && (!email || (lookSaved(saved, body) && (lookDrift(saved, data, body) ?? true))));
     });
@@ -461,7 +470,7 @@ export function registerMarketingDraftTools(server: McpServer) {
   server.registerTool("update_email", {
     title: "Update Email",
     description: `Revise an email. Drafts of any kind: content, look (emailStyle, emailTemplate, preheader, tracking), emailCategory and the Kai-written config (kai, merged into what is stored). ` +
-      "Live automated (triggered) emails, and paused ones that were live, are edited in place: subject, message, preheader, sender, name, emailStyle, emailTemplate, tracking and emailCategory. " +
+      "Live automated (triggered) emails, and paused ones that were live, are edited in place: subject, message, preheader, sender, customSender, name, emailStyle, emailTemplate, tracking and emailCategory. " +
       "A live email stays live, its queued sends keep going and go out with the new content; edits reach the next recipients right away, so change a live email only with the operator's approval of the change. " +
       "Never pause an email just to edit it: pausing drops every queued send for good. " +
       "Refused: kai on a published email (Gleap dashboard), and any change to a sent one-off email (newsletter). Only the fields you pass are written; trigger, audience, frequency and status never change here (trigger and audience: configure_email_automation). " +
@@ -482,7 +491,7 @@ export function registerMarketingDraftTools(server: McpServer) {
     const isDraft = isUnsentDraft(data);
     const problem = isDraft ? null : publishedEditProblem(data, kaiInput !== undefined);
     if (problem) return fail(problem);
-    const draft = draftBody(content, !isDraft);
+    const draft = draftBody(content, { keepStatus: !isDraft, storedConfig: data.config });
     const kai = kaiInput ? mergeKai(data.kai, kaiInput as KaiInput) : undefined;
     const kaiIssue = kai ? kaiProblem(kai, { ...data, ...draft }) : null;
     if (kaiIssue) return fail(kaiIssue);

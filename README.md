@@ -214,6 +214,10 @@ Use these tools after a human approves the content plan:
 Creation requires `name`, `subject` (locale-to-string map), and `message`
 (locale-to-TipTap-document map). Do not wrap inputs in `localized`; the tools
 apply the backend's storage format. `sender` is optional; review it in Gleap.
+Emails also take `customSender: { senderName, senderEmail }`, a From name and
+address of their own instead of the project's sender. The address must be on one
+of the workspace's sending domains, verified before publishing. On the update
+tools `null` goes back to the default sender.
 News creation also accepts `subType: "NEWS"` or `"CHANGELOG"`.
 Updates take `draftId` and the content fields being changed. Use existing
 `get_news` / `get_news_item` to find and read news drafts.

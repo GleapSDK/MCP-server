@@ -21,6 +21,7 @@
  */
 
 import { kaiPublishProblem, lookView } from "./emailKinds.js";
+import { storedCustomSender } from "./emailSender.js";
 
 export type Frequency = { mode: "once" } | { mode: "every_time" } | { mode: "every_n_days"; days: number };
 
@@ -252,6 +253,7 @@ export const automationView = (email: Doc) => ({
   name: email.name ?? null,
   status: email.status ?? null,
   ...lookView(email),
+  customSender: storedCustomSender(email.config),
   frequencyType: email.frequencyType ?? null,
   frequency: email.frequency ?? null,
   frequencyDays: email.frequencyDays ?? 0,

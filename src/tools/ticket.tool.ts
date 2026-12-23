@@ -40,6 +40,7 @@ import {
   slimTicket,
   slimTicketSearchHit,
 } from "../utils/projections.js";
+import { withUnknownTags } from "../utils/similarTags.js";
 import { assigneeSummary } from "../utils/ticketFields.js";
 import { findTicketsParams } from "../utils/ticketFilter.js";
 
@@ -105,7 +106,7 @@ export const registerTicketTools = (server: McpServer) => {
     {
       title: "Find Tickets",
       description:
-        "List/FILTER tickets by structured fields (status, assignee, priority, tags, exact title, date range) — NOT free-text; for keyword search use search_tickets instead, and don't call both for the same intent. Archived tickets are left out unless includeArchived is true — set it for reports and complete counts. Returns lightweight summaries (id, title, status + human-readable statusLabel, priority + priorityLabel, assignee, tags, AI summary, form data, timestamps, dashboardUrl). Text fields in formData come as plain text, cut at 1000 characters with an ellipsis: never write them back with update_ticket, which takes only the fields that change. Call `get_ticket` afterwards for a match whose full content and conversation you need. `totalCount` says how many match in all. For more than about 20 tickets set `compact`, so a page is not cut. To change every ticket that matches, do not collect ids: give the same fields to bulk_update_tickets as its `filter`.",
+        "List/FILTER tickets by structured fields (status, assignee, priority, tags, exact title, date range) — NOT free-text; for keyword search use search_tickets instead, and don't call both for the same intent. Archived tickets are left out unless includeArchived is true — set it for reports and complete counts. Returns lightweight summaries (id, title, status + human-readable statusLabel, priority + priorityLabel, assignee, tags, AI summary, form data, timestamps, dashboardUrl). Text fields in formData come as plain text, cut at 1000 characters with an ellipsis: never write them back with update_ticket, which takes only the fields that change. Call `get_ticket` afterwards for a match whose full content and conversation you need. `totalCount` says how many match in all. When a tag filter finds nothing, `unknownTags` names the asked tags this project does not have, each with the `similar` ones it has: search again with the one that is clearly meant and say which tag you used, or name them to the person. For more than about 20 tickets set `compact`, so a page is not cut. To change every ticket that matches, do not collect ids: give the same fields to bulk_update_tickets as its `filter`.",
       inputSchema: FindTicketsArgs.shape,
       annotations: {
         readOnlyHint: true,
@@ -116,9 +117,10 @@ export const registerTicketTools = (server: McpServer) => {
     async (args): Promise<GleapApiResponse> => {
       const board = await getBoardContext();
       const response = await gleapGet("/tickets", { params: findTicketsParams(args, board) });
-      return projectList(response, (ticket) =>
+      const list = projectList(response, (ticket) =>
         args.compact ? compactTicket(ticket) : decorateTicket(board, slimTicket(ticket)),
       );
+      return args.tags?.length ? withUnknownTags(list, args.tags) : list;
     },
   );
 

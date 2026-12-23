@@ -4,19 +4,22 @@ const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, "Use the 24-character Gle
 
 export const BULK_TICKET_ACTIONS = ["tag", "untag", "close", "assign", "team", "priority", "snooze", "archive"] as const;
 
-// The date first: Date.parse alone also reads "5", as a time nobody meant.
-const timestamp = z
-  .string()
-  .max(40)
-  .regex(/^\d{4}-\d{2}-\d{2}/, "Use an ISO-8601 timestamp, e.g. 2026-05-01T00:00:00.000Z")
-  .refine((value) => !Number.isNaN(Date.parse(value)), "This is not a real date");
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})/;
+// The day first: Date.parse alone also reads "5", and moves February 31 into March.
+const isRealTimestamp = (value: string): boolean => {
+  const [, year, month, day] = (ISO_DAY.exec(value) ?? []).map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDate() === day && !Number.isNaN(Date.parse(value));
+};
+const timestamp = z.string().max(40).regex(ISO_DAY, "Use an ISO-8601 timestamp, e.g. 2026-05-01T00:00:00.000Z").refine(isRealTimestamp, "This is not a real date");
+// A plain key: the API reads commas as a list and /…/ as a pattern, which would match more boards or lanes than one.
+const plainKey = z.string().max(100).regex(/^[\w -]+$/, "Use one key, exactly as get_ticket_types lists it");
 const FILTER_NARROWS = ["title", "tags", "processingUser", "createdAtFrom", "createdAtTo"] as const;
 
 // Strict: a field dropped in silence would leave a filter that matches, and changes, more tickets than asked.
 export const BulkTicketFilter = z
   .strictObject({
-    type: z.string().regex(/^[^,]+$/, "One board per filter").describe("The board: one ticket type key (e.g. 'INQUIRY'), see get_ticket_types."),
-    status: z.string().regex(/^[^,]+$/, "One lane per filter").describe("The lane: one status key (e.g. 'OPEN'), see get_ticket_types."),
+    type: plainKey.describe("The board: one ticket type key (e.g. 'INQUIRY'), see get_ticket_types."),
+    status: plainKey.describe("The lane: one status key (e.g. 'OPEN'), see get_ticket_types."),
     title: z.string().min(1).max(500).optional().describe("Tickets with exactly this title: whole, same case and punctuation."),
     tags: z.array(z.string().min(1).max(100)).min(1).max(20).optional().describe("Tickets with at least one of these tags."),
     processingUser: objectId.optional().describe("Tickets assigned to this teammate (user id, get_users)."),

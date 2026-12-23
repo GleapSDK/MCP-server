@@ -35,6 +35,35 @@ export const bulkSelectionOf = (args: BulkArgs): { selection: BulkSelection; cou
 
 export const NO_TICKET_MATCHED = "Nothing changed: no live ticket matches this filter, or the person may not change tickets on that board. Check the fields with find_tickets.";
 
+/**
+ * The tags in the order they are changed. A filter is read again for every tag, so the tags it looks for come off last:
+ * without them the remaining tags would find no ticket.
+ */
+const tagsInOrder = ({ action, tags = [], filter }: BulkArgs): string[] => {
+  const filtered = action === "untag" ? (filter?.tags ?? []) : [];
+  return [...tags.filter((tag) => !filtered.includes(tag)), ...tags.filter((tag) => filtered.includes(tag))];
+};
+
+/** What each bulk request writes: one request per tag, one for any other action. */
+export const bulkPayloadsOf = (args: BulkArgs): Array<Record<string, unknown>> => {
+  switch (args.action) {
+    case "tag":
+    case "untag":
+      return tagsInOrder(args).map((tag) => ({ tag }));
+    case "assign":
+      return [{ processingUser: args.userId }];
+    case "team":
+      return [{ processingTeam: args.teamId }];
+    case "priority":
+      return [{ priority: args.priority }];
+    case "snooze":
+      // The bulk route snoozes for a duration in seconds, like the single snooze.
+      return [{ duration: (args.snoozeMinutes ?? 0) * 60 }];
+    default:
+      return [{}];
+  }
+};
+
 export type BulkResultRow = { tag?: string; matched: number; changed: number; skipped: number };
 
 const BULK_SKIP_REASON = "already done or not possible on their board";

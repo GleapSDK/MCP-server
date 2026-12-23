@@ -17,7 +17,7 @@ import {
 } from "../schemas/toolbox.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { getCredsOrThrow } from "../utils/credentials.js";
-import { type BulkResultRow, bulkResultMessage, bulkSelectionOf, NO_TICKET_MATCHED } from "../utils/bulkTickets.js";
+import { type BulkResultRow, bulkPayloadsOf, bulkResultMessage, bulkSelectionOf, NO_TICKET_MATCHED } from "../utils/bulkTickets.js";
 import { overviewSuggestionsOf, suggestionsUnavailableOf } from "../utils/knowledgeGaps.js";
 import { REMOVED_TOOL_ANNOTATIONS, removedToolResponse } from "../utils/removedTool.js";
 import {
@@ -47,6 +47,9 @@ const dataOf = (result: Result): any => ("data" in result ? result.data : null);
 // The Overview's ranking is extra: when it is slow (its retries included), the questions go out without it.
 const OVERVIEW_WAIT_MS = 6_000;
 const OVERVIEW_TOO_SLOW: Result = { error: { isError: true, content: [], structuredContent: { error: true, status: null } } };
+
+// A filter can match thousands of tickets; the API answers once all are changed.
+const BULK_FILTER_TIMEOUT_MS = 60_000;
 
 const OFFICE_HOURS_FIELDS = ["openingTimes", "timezone", "alwaysOnline"] as const;
 const SLA_DEADLINE = "slaOptions.defaultSla";
@@ -143,21 +146,9 @@ export const registerToolboxTools = (server: McpServer) => {
     async (args): Promise<GleapApiResponse> => {
       const chosen = bulkSelectionOf(args);
       if ("problem" in chosen) return validationErrorResponse(chosen.problem);
-      const payloads: Array<Record<string, unknown>> =
-        args.action === "tag" || args.action === "untag"
-          ? (args.tags ?? []).map((tag) => ({ tag }))
-          : [
-              {
-                ...(args.action === "assign" ? { processingUser: args.userId } : {}),
-                ...(args.action === "team" ? { processingTeam: args.teamId } : {}),
-                ...(args.action === "priority" ? { priority: args.priority } : {}),
-                // The bulk route snoozes for a duration in seconds, like the single snooze.
-                ...(args.action === "snooze" ? { duration: (args.snoozeMinutes ?? 0) * 60 } : {}),
-              },
-            ];
       const results: BulkResultRow[] = [];
-      for (const payload of payloads) {
-        const response = await gleapPut("/tickets/bulk", { action: args.action, selection: chosen.selection, payload });
+      for (const payload of bulkPayloadsOf(args)) {
+        const response = await gleapPut("/tickets/bulk", { action: args.action, selection: chosen.selection, payload }, { timeoutMs: args.filter ? BULK_FILTER_TIMEOUT_MS : undefined });
         if (failed(response)) return response;
         const data: any = response.structuredContent ?? {};
         results.push({

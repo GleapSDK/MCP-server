@@ -38,6 +38,14 @@ export const FindTicketsArgs = z.object({
     .describe(
       "Filter by ticket type. Accepts a single type key (e.g. 'BUG') or a comma-separated list (e.g. 'BUG,FEATURE_REQUEST'). Use 'BOT' to return bot conversations. Type keys are project-specific — call get_ticket_types to see them. Omit to include all types.",
     ),
+  title: z
+    .string()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe(
+      "Filter to tickets with exactly this title: whole, same case and punctuation (e.g. every reply to one newsletter). For words inside a title use search_tickets.",
+    ),
   processingUser: z
     .string()
     .optional()
@@ -104,6 +112,12 @@ export const FindTicketsArgs = z.object({
     .optional()
     .describe(
       "Include archived tickets. By default only live (non-archived) tickets are returned, and AI conversations are archived automatically about 3 days after they end. Set true for reports, counts or any complete list over a date range.",
+    ),
+  compact: z
+    .boolean()
+    .optional()
+    .describe(
+      "Return only id, number (bugId), title, status and creation date per ticket. Set it when you list many tickets: a page of 100 then fits one answer. Default false: the full summary.",
     ),
 });
 

@@ -17,7 +17,7 @@ import {
 } from "../schemas/toolbox.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { getCredsOrThrow } from "../utils/credentials.js";
-import { type BulkResultRow, bulkResultMessage, missingBulkField } from "../utils/bulkTickets.js";
+import { type BulkResultRow, bulkPayloadsOf, bulkResultMessage, bulkSelectionOf, NO_TICKET_MATCHED } from "../utils/bulkTickets.js";
 import { overviewSuggestionsOf, suggestionsUnavailableOf } from "../utils/knowledgeGaps.js";
 import { REMOVED_TOOL_ANNOTATIONS, removedToolResponse } from "../utils/removedTool.js";
 import {
@@ -47,6 +47,9 @@ const dataOf = (result: Result): any => ("data" in result ? result.data : null);
 // The Overview's ranking is extra: when it is slow (its retries included), the questions go out without it.
 const OVERVIEW_WAIT_MS = 6_000;
 const OVERVIEW_TOO_SLOW: Result = { error: { isError: true, content: [], structuredContent: { error: true, status: null } } };
+
+// A filter can match thousands of tickets; the API answers once all are changed.
+const BULK_FILTER_TIMEOUT_MS = 60_000;
 
 const OFFICE_HOURS_FIELDS = ["openingTimes", "timezone", "alwaysOnline"] as const;
 const SLA_DEADLINE = "slaOptions.defaultSla";
@@ -136,29 +139,16 @@ export const registerToolboxTools = (server: McpServer) => {
     {
       title: "Bulk Update Tickets",
       description:
-        "Change many tickets in one call: tag, untag (take a tag off), close, assign, move to a team, set a priority, snooze or archive. Use it whenever two or more tickets change the same way (\"tag every refund ticket with refund\"): find them first (search_tickets / find_tickets), then pass every id. Respects each ticket's board and the person's access; tickets that already have a tag, that lack the tag to take off, or whose board lacks the priority, are skipped and counted.",
+        "Change many tickets in one call: tag, untag (take a tag off), close, assign, move to a team, set a priority, snooze or archive. Use it whenever two or more tickets change the same way (\"tag every refund ticket with refund\"): find them first (search_tickets / find_tickets), then pass every id. When the tickets share fields (a title, a tag, a creation time, an assignee), pass `filter` instead of ids: one call changes all that match, hundreds or thousands too. Respects each ticket's board and the person's access; tickets that already have a tag, that lack the tag to take off, or whose board lacks the priority, are skipped and counted.",
       inputSchema: BulkUpdateTicketsArgs.shape,
       annotations: { ...WRITE, destructiveHint: true },
     },
     async (args): Promise<GleapApiResponse> => {
-      const ids = [...new Set(args.ticketIds)];
-      const missing = missingBulkField(args);
-      if (missing) return validationErrorResponse(`${args.action} needs ${missing}.`);
-      const payloads: Array<Record<string, unknown>> =
-        args.action === "tag" || args.action === "untag"
-          ? (args.tags ?? []).map((tag) => ({ tag }))
-          : [
-              {
-                ...(args.action === "assign" ? { processingUser: args.userId } : {}),
-                ...(args.action === "team" ? { processingTeam: args.teamId } : {}),
-                ...(args.action === "priority" ? { priority: args.priority } : {}),
-                // The bulk route snoozes for a duration in seconds, like the single snooze.
-                ...(args.action === "snooze" ? { duration: (args.snoozeMinutes ?? 0) * 60 } : {}),
-              },
-            ];
+      const chosen = bulkSelectionOf(args);
+      if ("problem" in chosen) return validationErrorResponse(chosen.problem);
       const results: BulkResultRow[] = [];
-      for (const payload of payloads) {
-        const response = await gleapPut("/tickets/bulk", { action: args.action, selection: { ids }, payload });
+      for (const payload of bulkPayloadsOf(args)) {
+        const response = await gleapPut("/tickets/bulk", { action: args.action, selection: chosen.selection, payload }, { timeoutMs: args.filter ? BULK_FILTER_TIMEOUT_MS : undefined });
         if (failed(response)) return response;
         const data: any = response.structuredContent ?? {};
         results.push({
@@ -168,11 +158,12 @@ export const registerToolboxTools = (server: McpServer) => {
           skipped: Number(data.skippedCount ?? 0),
         });
       }
+      const total = chosen.count ?? Math.max(0, ...results.map((row) => row.matched));
       return wrapResponse({
         action: args.action,
-        tickets: ids.length,
+        tickets: total,
         results,
-        message: bulkResultMessage({ action: args.action, results, total: ids.length }),
+        message: total === 0 ? NO_TICKET_MATCHED : bulkResultMessage({ action: args.action, results, total }),
       });
     },
   );

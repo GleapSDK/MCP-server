@@ -4,16 +4,46 @@ const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, "Use the 24-character Gle
 
 export const BULK_TICKET_ACTIONS = ["tag", "untag", "close", "assign", "team", "priority", "snooze", "archive"] as const;
 
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})/;
+// The day first: Date.parse alone also reads "5", and moves February 31 into March.
+const isRealTimestamp = (value: string): boolean => {
+  const [, year, month, day] = (ISO_DAY.exec(value) ?? []).map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDate() === day && !Number.isNaN(Date.parse(value));
+};
+const timestamp = z.string().max(40).regex(ISO_DAY, "Use an ISO-8601 timestamp, e.g. 2026-05-01T00:00:00.000Z").refine(isRealTimestamp, "This is not a real date");
+// A plain key: the API reads commas as a list and /…/ as a pattern, which would match more boards or lanes than one.
+const plainKey = z.string().max(100).regex(/^[\w -]+$/, "Use one key, exactly as get_ticket_types lists it");
+const FILTER_NARROWS = ["title", "tags", "processingUser", "createdAtFrom", "createdAtTo"] as const;
+
+// Strict: a field dropped in silence would leave a filter that matches, and changes, more tickets than asked.
+export const BulkTicketFilter = z
+  .strictObject({
+    type: plainKey.describe("The board: one ticket type key (e.g. 'INQUIRY'), see get_ticket_types."),
+    status: plainKey.describe("The lane: one status key (e.g. 'OPEN'), see get_ticket_types."),
+    title: z.string().min(1).max(500).optional().describe("Tickets with exactly this title: whole, same case and punctuation."),
+    tags: z.array(z.string().min(1).max(100)).min(1).max(20).optional().describe("Tickets with at least one of these tags."),
+    processingUser: objectId.optional().describe("Tickets assigned to this teammate (user id, get_users)."),
+    createdAtFrom: timestamp.optional().describe("Tickets created at or after this ISO-8601 timestamp."),
+    createdAtTo: timestamp.optional().describe("Tickets created at or before this ISO-8601 timestamp."),
+  })
+  .refine((filter) => FILTER_NARROWS.some((field) => filter[field] !== undefined), {
+    message: `Narrow the filter with at least one of: ${FILTER_NARROWS.join(", ")}.`,
+  });
+
 export const BulkUpdateTicketsArgs = z.object({
   ticketIds: z
     .array(objectId)
     .min(1)
     .max(200)
-    .describe("Every ticket to change (ids from search_tickets / find_tickets), up to 200."),
+    .optional()
+    .describe("The tickets to change (ids from search_tickets / find_tickets), up to 200. Give either ticketIds or filter."),
+  filter: BulkTicketFilter.optional().describe(
+    "Instead of ticketIds: change every live ticket that matches, however many there are. The fields mean the same as in find_tickets, so call find_tickets with them first: its totalCount is how many tickets change. Archived tickets are left alone. Give either ticketIds or filter.",
+  ),
   action: z
     .enum(BULK_TICKET_ACTIONS)
     .describe(
-      "tag: add tags; untag: take tags off (to fix a wrong tag, untag it, then tag the right one); close: close (runs each board's close workflows, e.g. the rating request); assign: to a teammate; team: to a team; priority: set a priority; snooze: hide for a while; archive.",
+      "tag: add tags; untag: take tags off (to fix a wrong tag, untag it, then tag the right one); close: close (up to 30 tickets in one call run each board's close workflows, e.g. the rating request; a larger call skips them); assign: to a teammate; team: to a team; priority: set a priority; snooze: hide for a while; archive.",
     ),
   tags: z.array(z.string().min(1).max(100)).max(10).optional().describe("tag: the tags to add, stored exactly as given. untag: the tags to take off, spelled exactly as the tickets have them."),
   userId: objectId.optional().describe("assign: the teammate's user id (get_users)."),

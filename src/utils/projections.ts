@@ -2,6 +2,7 @@ import { GleapApiResponse } from "../types/index.js";
 import { toStructuredRecord } from "./api.js";
 import { formDataAsText } from "./ticketFields.js";
 import { tiptapToPlainText } from "./tiptapText.js";
+import { isRecord } from "./unknownValues.js";
 
 // ── Response slimming ──────────────────────────────────────────────────────
 // The Gleap REST backend sizes its list payloads for the dashboard UI, not for
@@ -159,6 +160,18 @@ export const slimTicket = (ticket: any): Record<string, unknown> => {
 // `search_tickets` returns OpenSearch-style hits: `{ _id, _score, _source,
 // document, matchedBy }` — and `_source` duplicates `document`. Collapse to a
 // single flat slim record (drops `plainContent` body + the duplication).
+/** What names a ticket and no more: a page of a hundred still fits a model's tool result. */
+export const compactTicket = (ticket: unknown): Record<string, unknown> => {
+  const row = isRecord(ticket) ? ticket : {};
+  return {
+    id: row.id ?? row._id ?? null,
+    bugId: row.bugId ?? null,
+    title: row.title ?? null,
+    status: row.status ?? null,
+    createdAt: row.createdAt ?? null,
+  };
+};
+
 export const slimTicketSearchHit = (hit: any): Record<string, unknown> => {
   if (!hit || typeof hit !== "object") return hit;
   const doc = hit.document ?? hit._source ?? hit;

@@ -57,6 +57,7 @@ import { registerTicketToolTools } from "./tools/ticketTools.tool.js";
 import { registerWorkflowTools } from "./tools/workflow.tool.js";
 import { registerWorkflowBuilderTools } from "./tools/workflowBuilder.tool.js";
 import { registerSetupTools } from "./tools/setup.tool.js";
+import { registerWorkSessionTools } from "./tools/workSession.tool.js";
 import { registerToolboxTools } from "./tools/toolbox.tool.js";
 import { registerKnowledgeTodoTools } from "./tools/knowledgeTodo.tool.js";
 import { limitToolsForChatGpt, toolNamesRegisteredBy } from "./utils/chatgptTools.js";
@@ -143,6 +144,9 @@ Outside agent workflows (an operator driving these tools directly), follow the o
 
 Outbound messages (surveys, emails, chat messages, banners, info cards, checklists, product tours, co-browse tours, tooltips, news, push, WhatsApp): find targetable events and contact attributes with get_targeting_options. If the audience needs something the project does not track, get_event_tracking_guide gives the tracking code; never invent event names, because rules on an untracked event match nobody. Then create or edit a draft, configure_outbound_targeting, preview_outbound_audience, and publish_outbound only after the operator approved that item going live (one-offs: with the approved recipient count).`;
 
+/** Added for a work session, whose agent does write to the customer (tools/workSession.tool.ts). */
+const WORK_SESSION_INSTRUCTIONS = `This connection is a Gleap work session. Where the rules above differ, these win: you write to the customer yourself, only with reply_to_customer. Answer a teammate who asked with answer_teammate, leave a note for the team with tell_team, and ask a person to decide with ask_human. When a result says that something waits for a person, that is the answer: do not look for another way.`;
+
 const buildServer = (creds: Creds | null): McpServer => {
   // A multi-project OAuth grant (see utils/projectSelection.ts); none for one project.
   const projects = creds?.projects;
@@ -151,6 +155,7 @@ const buildServer = (creds: Creds | null): McpServer => {
     {
       instructions: [
         SERVER_INSTRUCTIONS,
+        ...(creds?.workSessionId ? [WORK_SESSION_INSTRUCTIONS] : []),
         ...(projects ? [projectInstructions(projects)] : []),
         ...(creds?.hidePersonalData ? [PERSONAL_DATA_INSTRUCTIONS] : []),
       ].join("\n\n"),
@@ -221,6 +226,7 @@ const buildServer = (creds: Creds | null): McpServer => {
     registerSessionTools(server);
     registerTaskQueueTools(server);
     registerTicketToolTools(server);
+    if (creds?.workSessionId) registerWorkSessionTools(server, creds.workSessionId);
     registerSkillTools(server);
     // The team's databases: Kai Code runs on a ticket only (utils/sessionScope.ts).
     registerDatabaseTools(server);

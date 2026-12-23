@@ -45,6 +45,9 @@ const keyHidesPersonalData = (apiKey: unknown): boolean => {
 /** A Gleap coding-session id: 24 hex characters, nothing else. */
 export const AGENT_SESSION_ID_RE = /^[a-f0-9]{24}$/i;
 
+/** What `x-gleap-session-purpose` says for a session that works a task (the Gleap Server sets it). */
+const WORK_SESSION_PURPOSE = "work";
+
 /** `value` as a coding-session id, or undefined when it is not one. */
 export const agentSessionIdOf = (value: unknown): string | undefined => {
   const id = typeof value === "string" ? value.trim() : "";
@@ -68,6 +71,9 @@ export const readCreds = (req: express.Request): Creds | null => {
   // MCP config). It grants nothing either: the API resolves it inside the
   // caller's project and only refuses more with it (utils/agentSession.ts).
   const agentSessionId = agentSessionIdOf(req.header("x-gleap-session-id"));
+  // A work session's tools write to people, so a customer-scoped run never gets them.
+  const isWorkSession = !sessionScope && req.header("x-gleap-session-purpose")?.trim() === WORK_SESSION_PURPOSE;
+  const workSessionId = isWorkSession ? agentSessionId : undefined;
 
   // OAuth-derived credentials (set by SDK's requireBearerAuth)
   const auth = (req as any).auth;
@@ -86,6 +92,7 @@ export const readCreds = (req: express.Request): Creds | null => {
       ...(scopeTicket ? { scopeTicket } : {}),
       ...(runTicketPin ? { runTicketPin } : {}),
       ...(agentSessionId ? { agentSessionId } : {}),
+      ...(workSessionId ? { workSessionId } : {}),
     };
   }
 
@@ -114,6 +121,7 @@ export const readCreds = (req: express.Request): Creds | null => {
     sessionScope,
     ...(scopeTicket ? { scopeTicket } : {}),
     ...(agentSessionId ? { agentSessionId } : {}),
+    ...(workSessionId ? { workSessionId } : {}),
     ...(keyHidesPersonalData(apiKey) ? { hidePersonalData: true } : {}),
   };
 };

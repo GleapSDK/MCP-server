@@ -65,6 +65,8 @@ A coding agent working a Gleap ticket names its coding session, with the `sessio
 
 Without a session id nothing changes: no header, no extra lines.
 
+A work session (Gleap's agent working a task) also sends `x-gleap-session-purpose: work` next to `x-gleap-session-id`. Only then does the connection get the session's own tools, `reply_to_customer`, `answer_teammate`, `tell_team` and `ask_human`; for every other caller, a customer-scoped run included, they do not exist. The header grants nothing: Gleap checks the run's key against the session on every call.
+
 The deep link that starts a session carries only one line with the session id. The agent's first call is `get_session_brief` with that id: its result is the whole kickoff (ticket, rules, findings, repository, the Gleap plugin skill to load). A kickoff without a session id works by ticket, as before.
 
 ## Available Tools
@@ -85,6 +87,10 @@ The deep link that starts a session carries only one line with the session id. T
 | `update_plan` | Live checklist on the Gleap coding session (`sessionId` or `ticketId`, like `report_progress`): the whole list each call, statuses `pending`/`in_progress`/`completed`/`cancelled` |
 | `wrap_up` | End-of-turn card on the session: recap, at most one question, 0-2 actions (`merge_pr`, `open_pr`, `review_changes`, `open_preview`; `send_customer_update` is removed and refused) |
 | `report_result` | How the run ended (`POST /gleapcode/sessions/{id}/agent-result`, or `/agent-result` with `ticketId`): its `verdict`, required. A verdict instead of a PR when it is not a bug (`answer`, `setting`, `their_side`, `feature_request`, `cannot_reproduce`, `already_fixed`; Operator tells the customers), `split` to take joined reports off the bug. External apps and Kai Bridge runs (with their run key) only |
+| `reply_to_customer` | Work sessions only: write to the customer (`POST /gleapcode/sessions/{id}/work/reply`). `sent`, or `drafted` when a person sends it |
+| `answer_teammate` | Work sessions only: answer the teammate who asked, in the side pane (`POST .../work/answer-teammate`) |
+| `tell_team` | Work sessions only: an internal note on the ticket (`POST .../work/team-note`) |
+| `ask_human` | Work sessions only: a card for a person to decide, with `question`, `facts` and an optional `proposal` (`POST .../work/ask-human`). The decision comes back to the session as a new task |
 | `list_tasks` | The tasks waiting in the team's queue that this connection may take (`GET /gleapcode/agent-tasks`): queued fixes, builds and analyses in start order, at most 20, only in repositories the workspace connected and on boards the caller may change. One line each: id, kind, title, ticket number, reports, priority, how long it waits, repositories |
 | `take_task` | Take one task from `list_tasks` (`POST /gleapcode/agent-tasks/{id}/take`, `harness` optional: `claude`, `codex`, `cursor`, `antigravity`; default `claude`). Gleap claims it atomically and makes it an external coding session; returns the `sessionId` to pass on every session tool call and the session's brief. Refused (409) when the task no longer waits for this caller |
 | `make_task` | File follow-up work (`POST /gleapcode/agent-tasks`): `kind` (`build`, `analysis`, `fix`), `title`, `brief`, optional `ticketId` (left out: a new task ticket). It always waits for a person's OK in Gleap before an agent runs it |

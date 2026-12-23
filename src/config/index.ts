@@ -77,4 +77,5 @@ export const CORS_ALLOWED_HEADERS = [
   "project",
   "x-gleap-scope-session",
   "x-gleap-session-id",
+  "x-gleap-session-purpose",
 ];

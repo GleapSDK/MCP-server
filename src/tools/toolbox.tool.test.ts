@@ -264,9 +264,17 @@ describe("bulk_update_tickets changes every ticket a filter matches", () => {
     assert.match(result.text, /Changed 1 ticket of 2/);
   });
 
+  test("bot conversations: only those the board lists, as find_tickets shows them", async () => {
+    await call("bulk_update_tickets", { filter: { ...filter, type: "BOT" }, action: "close" });
+    const { query } = selectionOf(writes()[0]?.body);
+    const conditions = JSON.parse(`${isRecord(query) ? query.filter : "{}"}`);
+    assert.deepEqual(conditions.humanInteraction, { $in: [null, true] });
+  });
+
   const refused: Array<[string, Record<string, unknown>]> = [
     ["a field the filter does not know (it would match more than asked)", { filter: { ...filter, titel: "Refund" }, action: "close" }],
     ["a filter that narrows nothing beyond its lane", { filter: { type: "INQUIRY", status: "OPEN" }, action: "close" }],
+    ["a loose date (it would be read as another time)", { filter: { ...filter, createdAtFrom: "5" }, action: "close" }],
     ["several boards in one filter", { filter: { ...filter, type: "INQUIRY,BUG" }, action: "close" }],
     ["ids and a filter together", { filter, ticketIds: ["a".repeat(24)], action: "close" }],
     ["neither ids nor a filter", { action: "close" }],

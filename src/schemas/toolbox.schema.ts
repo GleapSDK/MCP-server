@@ -4,7 +4,12 @@ const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, "Use the 24-character Gle
 
 export const BULK_TICKET_ACTIONS = ["tag", "untag", "close", "assign", "team", "priority", "snooze", "archive"] as const;
 
-const timestamp = z.string().max(40).refine((value) => !Number.isNaN(Date.parse(value)), "Use an ISO-8601 timestamp, e.g. 2026-05-01T00:00:00.000Z");
+// The date first: Date.parse alone also reads "5", as a time nobody meant.
+const timestamp = z
+  .string()
+  .max(40)
+  .regex(/^\d{4}-\d{2}-\d{2}/, "Use an ISO-8601 timestamp, e.g. 2026-05-01T00:00:00.000Z")
+  .refine((value) => !Number.isNaN(Date.parse(value)), "This is not a real date");
 const FILTER_NARROWS = ["title", "tags", "processingUser", "createdAtFrom", "createdAtTo"] as const;
 
 // Strict: a field dropped in silence would leave a filter that matches, and changes, more tickets than asked.

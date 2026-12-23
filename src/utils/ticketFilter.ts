@@ -31,7 +31,10 @@ export const findTicketsParams = (args: z.infer<typeof FindTicketsArgs>, board: 
     ignoreArchived: args.includeArchived ? "true" : undefined,
   });
 
-/** The bulk route's "all matching" selection for a filter: live tickets of one lane, as find_tickets lists them. */
+/**
+ * The bulk route's "all matching" selection for a filter: live tickets of one lane, as find_tickets lists them.
+ * The Server counts the same tickets for its approval card (bulkTicketFilter.logic): change both together.
+ */
 export const bulkQueryOf = ({ type, status, title, tags, processingUser, createdAtFrom, createdAtTo }: z.infer<typeof BulkTicketFilter>) => {
   const createdAt = buildParams({ $gte: createdAtFrom, $lte: createdAtTo });
   const conditions = buildParams({
@@ -39,6 +42,8 @@ export const bulkQueryOf = ({ type, status, title, tags, processingUser, created
     processingUser,
     tags: tags?.length ? { $in: tags } : undefined,
     createdAt: Object.keys(createdAt).length ? createdAt : undefined,
+    // GET /tickets adds this for bot conversations, the bulk route does not.
+    humanInteraction: type === "BOT" ? { $in: [null, true] } : undefined,
   });
   return { type, status, filter: JSON.stringify(conditions) };
 };

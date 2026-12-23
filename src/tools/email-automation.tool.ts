@@ -86,7 +86,7 @@ const unverified = (response: GleapApiResponse): GleapApiResponse => ({
 export function registerEmailAutomationTools(server: McpServer) {
   server.registerTool("get_email_automation", {
     title: "Get Email Automation",
-    description: "Read an email's status, kind (newsletter, automated or kai = Kai-written), look (emailStyle, tracking), Kai-written config, trigger, frequency and audience (targetAudience + conditions), plus its dashboard reviewUrl. Content: get_email.",
+    description: "Read an email's status, kind (newsletter, automated or kai = Kai-written), look (emailStyle, tracking), Kai-written config, custom sender, trigger, frequency and audience (targetAudience + conditions), plus its dashboard reviewUrl. Content: get_email.",
     inputSchema: EmailArgs.shape,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async (input: unknown) => {

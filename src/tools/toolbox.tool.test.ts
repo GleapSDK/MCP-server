@@ -271,7 +271,23 @@ describe("bulk_update_tickets changes every ticket a filter matches", () => {
     assert.deepEqual(conditions.humanInteraction, { $in: [null, true] });
   });
 
+  test("tags, assignee and end of the range reach the query, any of the tags", async () => {
+    const processingUser = "c".repeat(24);
+    await call("bulk_update_tickets", { filter: { type: "BUG", status: "38jd9", tags: ["spam", "ads"], processingUser, createdAtTo: "2026-02-01T00:00:00.000Z" }, action: "archive" });
+    const { query } = selectionOf(writes()[0]?.body);
+    const conditions = JSON.parse(`${isRecord(query) ? query.filter : "{}"}`);
+    assert.deepEqual(conditions, { tags: { $in: ["spam", "ads"] }, processingUser, createdAt: { $lte: "2026-02-01T00:00:00.000Z" } });
+  });
+
+  test("untag takes the filter's own tag off last, so every tag still finds its tickets", async () => {
+    const byTag = { type: "INQUIRY", status: "OPEN", tags: ["spam"] };
+    await call("bulk_update_tickets", { filter: byTag, action: "untag", tags: ["spam", "review", "ads"] });
+    assert.deepEqual(writes().map((request) => (isRecord(request.body) ? request.body.payload : null)), [{ tag: "review" }, { tag: "ads" }, { tag: "spam" }]);
+  });
+
   const refused: Array<[string, Record<string, unknown>]> = [
+    ["a status that reads as a pattern (it would match every lane)", { filter: { ...filter, status: "/.*/" }, action: "close" }],
+    ["a day that does not exist", { filter: { ...filter, createdAtFrom: "2026-02-31T00:00:00.000Z" }, action: "close" }],
     ["a field the filter does not know (it would match more than asked)", { filter: { ...filter, titel: "Refund" }, action: "close" }],
     ["a filter that narrows nothing beyond its lane", { filter: { type: "INQUIRY", status: "OPEN" }, action: "close" }],
     ["a loose date (it would be read as another time)", { filter: { ...filter, createdAtFrom: "5" }, action: "close" }],

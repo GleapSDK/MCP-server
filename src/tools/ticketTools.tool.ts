@@ -18,6 +18,9 @@ const OUTCOMES = { ran: "ran", refused: "refused", waits: "waits_for_approval" }
 
 const NO_SESSION = "Pass sessionId: the 24-char Gleap coding-session id of the ticket you work on (your kickoff or a report_progress result names it).";
 
+/** A connected app or a feature request check can take longer than Gleap's own answers; the Server decides, runs and answers in one call. */
+const CALL_TIMEOUT_MS = 60_000;
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const textOf = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
@@ -27,7 +30,7 @@ const sessionOf = (sessionId: string | undefined): string | null => {
 };
 
 const toolLine = (tool: Record<string, unknown>): string =>
-  `- ${textOf(tool.name)}: ${textOf(tool.description)}\n  input: ${JSON.stringify(tool.inputSchema ?? {})}`;
+  `- ${textOf(tool.name)}${tool.asksFirst === true ? " (asks first: each call waits for a person's yes)" : ""}: ${textOf(tool.description)}\n  input: ${JSON.stringify(tool.inputSchema ?? {})}`;
 
 /** What one call's outcome tells the agent: the words come from Gleap, the framing from here. */
 const outcomeResponse = (answer: Record<string, unknown>): GleapApiResponse => {
@@ -51,7 +54,7 @@ const outcomeResponse = (answer: Record<string, unknown>): GleapApiResponse => {
     };
   }
   return {
-    content: [{ type: "text", text: `${tool} ran on the ticket.\n${JSON.stringify(answer.result ?? null, null, 2)}` }],
+    content: [{ type: "text", text: `${tool} ran${answer.ticketId === null ? "" : " on the ticket"}.\n${JSON.stringify(answer.result ?? null, null, 2)}` }],
     structuredContent: answer,
   };
 };
@@ -90,7 +93,7 @@ export const registerTicketToolTools = (server: McpServer): void => {
     async ({ sessionId, tool, input }): Promise<GleapApiResponse> => {
       const session = sessionOf(sessionId);
       if (!session) return failure(NO_SESSION);
-      const response = await gleapPost(`/gleapcode/sessions/${session}/ticket-tools/${tool}`, { input: input ?? {} });
+      const response = await gleapPost(`/gleapcode/sessions/${session}/ticket-tools/${tool}`, { input: input ?? {} }, { timeoutMs: CALL_TIMEOUT_MS });
       if (response.isError) return response;
       return outcomeResponse(isRecord(response.structuredContent) ? response.structuredContent : {});
     },

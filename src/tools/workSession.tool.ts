@@ -23,7 +23,7 @@ type Outcomes = Readonly<Record<string, string>>;
  * tool search first, which is one more model round before the first answer: these stay in the prompt from the start
  * (measured on a teammate's question: 7.0 s to the answer became 4.7 s, 5 to 6 model calls became 4).
  */
-const WORK_SESSION_CORE_TOOLS: ReadonlySet<string> = new Set(["reply_to_customer", "answer_teammate", "tell_team", "ask_human", "search_knowledgebase"]);
+const WORK_SESSION_CORE_TOOLS: ReadonlySet<string> = new Set(["reply_to_customer", "answer_teammate", "tell_team", "ask_human", "search_knowledgebase", "draft_reply_to_composer"]);
 
 /**
  * Mark the core tools as always loaded in `tools/list`. MCP SDK 1.17 has no `_meta` on registerTool, so the list

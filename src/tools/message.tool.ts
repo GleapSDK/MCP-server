@@ -71,7 +71,7 @@ export const registerMessageTools = (server: McpServer) => {
     {
       title: "Draft Reply to Composer",
       description:
-        "Stage a drafted reply in the ticket's dashboard composer for a human to review, edit and send. Nothing is sent to the customer. The draft appears instantly for everyone viewing the ticket and replaces any existing draft (so it can also revise one); it is cleared once a reply is sent or the team dismisses it. Use it when the user asks for a draft or wants to review a reply in the ticket before it goes out, not as a side effect of another request; to send a reply, use send_message. The text supports Markdown. A coding agent working a ticket in a Gleap session cannot use it: Operator writes to the customer, from the customerLine on its report_progress.",
+        "Stage a drafted reply in the ticket's dashboard composer for a human to review, edit and send. Nothing is sent to the customer. The draft appears instantly for everyone viewing the ticket and replaces any existing draft (so it can also revise one); it is cleared once a reply is sent or the team dismisses it. Use it when the user asks for a draft or wants to review a reply in the ticket before it goes out, not as a side effect of another request; to send a reply, use send_message. The text supports Markdown. A coding agent working a code fix in a Gleap session cannot use it: Operator writes to the customer, from the customerLine on its report_progress. An agent that a teammate asks on a ticket can, for that ticket.",
       inputSchema: DraftReplyToComposerArgs.shape,
       annotations: {
         readOnlyHint: false,

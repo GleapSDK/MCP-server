@@ -51,7 +51,7 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Answer Teammate",
       description:
-        "Answer the teammate who asked you something in Gleap. They read it in the side pane next to the ticket; the customer never sees it. Use it when the task says a teammate waits for you. For a note nobody asked for use tell_team.",
+        "Answer the teammate who asked you something in Gleap. They read it in the side pane next to the ticket, or in the conversation of a task that has no ticket; the customer never sees it. Use it when the task says a teammate waits for you. For a note nobody asked for use tell_team.",
       inputSchema: AnswerTeammateArgs.shape,
       annotations: WRITE,
     },
@@ -63,7 +63,7 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Tell Team",
       description:
-        "Leave an internal note on the ticket you work on. The whole team can read it; the customer never sees it. Use it for what the team should know, such as the cause of a problem. When you need a decision use ask_human: nobody has to answer a note.",
+        "Leave an internal note on the ticket you work on, or in the conversation of a task that has no ticket. The whole team can read it; the customer never sees it. Use it for what the team should know, such as the cause of a problem. When you need a decision use ask_human: nobody has to answer a note.",
       inputSchema: TellTeamArgs.shape,
       annotations: WRITE,
     },
@@ -75,16 +75,17 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Ask Human",
       description:
-        "Ask a person on the team to decide something you may not decide: money, deletions, account and plan changes, or a choice only the team can make. They read it as a card in Gleap; the customer never sees it. Nothing happens until they decide, and their decision comes back to you as a new task. Ask one question at a time, with the facts they need.",
+        "Ask a person on the team to decide something you may not decide: money, deletions, account and plan changes, or a choice only the team can make. They read it as a card in Gleap; the customer never sees it. Nothing happens until they decide, and their decision comes back to you as a new task. Ask one question at a time, with the facts they need. When the customer asks for a person, set customerWantsPerson: the ticket is handed to the team at once, and you tell the customer that a teammate takes over.",
       inputSchema: AskHumanArgs.shape,
       annotations: WRITE,
     },
-    ({ question, facts, proposal }) =>
+    ({ question, facts, proposal, customerWantsPerson }) =>
       post({
         route: "ask-human",
-        body: { question, facts, ...(proposal ? { proposal } : {}) },
+        body: { question, facts, ...(proposal ? { proposal } : {}), ...(customerWantsPerson ? { customerWantsPerson: true } : {}) },
         outcomes: {
           waiting: "Asked: this waits for a person on the team. Do not ask again and do not look for another way. Finish what does not depend on it, then end your turn: their decision comes back to you as a new task.",
+          handed_over: "Handed over: a person on the team has the ticket now. Tell the customer in one short reply that a teammate takes over, then end your turn.",
         },
       }),
   );

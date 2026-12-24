@@ -15,7 +15,7 @@ export const CallTicketToolArgs = z.object({
   tool: z
     .string()
     .max(64)
-    .regex(/^[a-z][a-z0-9_]*$/, "A tool name as list_ticket_tools shows it, e.g. billing_request_change.")
+    .regex(/^[A-Za-z][A-Za-z0-9_.-]*$/, "A tool name as list_ticket_tools shows it, e.g. billing_request_change.")
     .describe("The ticket tool to call, by its name from list_ticket_tools (e.g. billing_lookup, billing_request_change)."),
   input: z
     .record(z.string(), z.unknown())

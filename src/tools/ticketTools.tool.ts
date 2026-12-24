@@ -39,12 +39,13 @@ const LONG_LIST = 12;
 const SHORT_DESCRIPTION = 240;
 const HOW_TO_SEE_ONE = "Input schemas are left out of this long list: call list_ticket_tools again with `tool` set to a name to see that tool's input before you call it.";
 
+const shortDescriptionOf = (tool: Record<string, unknown>): string => textOf(tool.description).slice(0, SHORT_DESCRIPTION);
 const shortTool = (tool: Record<string, unknown>): Record<string, unknown> => ({
   name: tool.name,
-  description: textOf(tool.description).slice(0, SHORT_DESCRIPTION),
+  description: shortDescriptionOf(tool),
   ...(tool.asksFirst === true ? { asksFirst: true } : {}),
 });
-const shortLine = (tool: Record<string, unknown>): string => `- ${textOf(tool.name)}${asksFirstOf(tool)}: ${textOf(tool.description)}`;
+const shortLine = (tool: Record<string, unknown>): string => `- ${textOf(tool.name)}${asksFirstOf(tool)}: ${shortDescriptionOf(tool)}`;
 
 /** What one call's outcome tells the agent: the words come from Gleap, the framing from here. */
 const outcomeResponse = (answer: Record<string, unknown>): GleapApiResponse => {
@@ -117,7 +118,7 @@ export const registerTicketToolTools = (server: McpServer): void => {
     async ({ sessionId, tool, input }): Promise<GleapApiResponse> => {
       const session = sessionOf(sessionId);
       if (!session) return failure(NO_SESSION);
-      const response = await gleapPost(`/gleapcode/sessions/${session}/ticket-tools/${tool}`, { input: input ?? {} }, { timeoutMs: CALL_TIMEOUT_MS });
+      const response = await gleapPost(`/gleapcode/sessions/${session}/ticket-tools/${encodeURIComponent(tool)}`, { input: input ?? {} }, { timeoutMs: CALL_TIMEOUT_MS });
       if (response.isError) return response;
       return outcomeResponse(isRecord(response.structuredContent) ? response.structuredContent : {});
     },

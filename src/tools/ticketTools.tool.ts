@@ -3,7 +3,7 @@ import { CallTicketToolArgs, ListTicketToolsArgs } from "../schemas/ticketTools.
 import type { GleapApiResponse } from "../types/index.js";
 import { currentAgentSessionId } from "../utils/agentSession.js";
 import { gleapGetData, gleapPost } from "../utils/api.js";
-import { failure, SESSION_ID_RE, withLines } from "../utils/kaiSession.js";
+import { failure, SESSION_ID_RE } from "../utils/kaiSession.js";
 
 /**
  * Operator's ticket tools (billing, shop) for a coding session working a ticket. Gleap decides every call by the
@@ -15,8 +15,6 @@ const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false 
 
 /** The outcomes Gleap answers with (the Server's OutsideToolOutcome). */
 const OUTCOMES = { ran: "ran", refused: "refused", waits: "waits_for_approval" } as const;
-
-const PERSON_DECIDES = "A person decides this now: do not look for another way to get it done.";
 
 const NO_SESSION = "Pass sessionId: the 24-char Gleap coding-session id of the ticket you work on (your kickoff or a report_progress result names it).";
 
@@ -45,8 +43,12 @@ const outcomeResponse = (answer: Record<string, unknown>): GleapApiResponse => {
   }
   if (outcome === OUTCOMES.waits) {
     const summary = textOf(answer.summary);
-    const waits = `Waits for a teammate's approval${summary ? `: ${summary}` : ""}.`;
-    return withLines({ content: [], structuredContent: answer }, [waits, PERSON_DECIDES, textOf(answer.next)]);
+    return {
+      content: [`Waits for a teammate's approval${summary ? `: ${summary}` : ""}.`, textOf(answer.next)]
+        .filter((text) => text.length > 0)
+        .map((text) => ({ type: "text" as const, text })),
+      structuredContent: answer,
+    };
   }
   return {
     content: [{ type: "text", text: `${tool} ran on the ticket.\n${JSON.stringify(answer.result ?? null, null, 2)}` }],

@@ -97,15 +97,6 @@ describe("call_ticket_tool", () => {
     assert.equal(result.structuredContent?.outcome, "waits_for_approval");
   });
 
-  test("a call that waits tells the agent that a person decides and not to look for another way, also in the structured part", async () => {
-    answer = { sessionId: SESSION, ticketId: "t1", tool: "billing_request_change", outcome: "waits_for_approval", summary: "Refund $49.00 of INV-0042 in Stripe", next: NEXT, result: {} };
-    const result = await call("call_ticket_tool", { sessionId: SESSION, tool: "billing_request_change", input: REFUND });
-    for (const read of [textOf(result), `${result.structuredContent?.message}`]) {
-      assert.match(read, /a person decides/i);
-      assert.match(read, /do not look for another way/i);
-    }
-  });
-
   test("a call the rules refuse is an error with Gleap's reason, and says not to retry", async () => {
     answer = { sessionId: SESSION, ticketId: "t1", tool: "billing_request_change", outcome: "refused", reason: "This tool is passed on when a customer asks.", result: {} };
     const result = await call("call_ticket_tool", { sessionId: SESSION, tool: "billing_request_change", input: REFUND });

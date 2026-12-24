@@ -1,0 +1,92 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { AnswerTeammateArgs, AskHumanArgs, ReplyToCustomerArgs, TellTeamArgs } from "../schemas/workSession.schema.js";
+import type { GleapApiResponse } from "../types/index.js";
+import { gleapPost } from "../utils/api.js";
+import { failure, withLines } from "../utils/kaiSession.js";
+
+/**
+ * How a work session (Gleap's agent working a task) reaches people. Registered for that session's own connection only
+ * (`workSessionId`, utils/credentials.ts), and each call goes to that session's route: no argument names another one.
+ * Gleap checks the session against the run's key and decides whether a reply is sent or waits for a person.
+ */
+
+const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+const REACHES_CUSTOMER = { ...WRITE, openWorldHint: true } as const;
+
+const UNKNOWN_OUTCOME = "Gleap did not say what happened to this. Do not send it again: end your turn and say that it is unclear.";
+
+/** What the agent reads for each `status` the route answers with. */
+type Outcomes = Readonly<Record<string, string>>;
+
+export const registerWorkSessionTools = (server: McpServer, sessionId: string): void => {
+  const post = async (args: { route: string; body: Record<string, unknown>; outcomes: Outcomes }): Promise<GleapApiResponse> => {
+    const response = await gleapPost(`/gleapcode/sessions/${sessionId}/work/${args.route}`, args.body);
+    if (response.isError) return response;
+    const outcome = new Map(Object.entries(args.outcomes)).get(`${response.structuredContent?.status}`);
+    return outcome ? withLines({ ...response, content: [] }, [outcome]) : failure(UNKNOWN_OUTCOME);
+  };
+
+  server.registerTool(
+    "reply_to_customer",
+    {
+      title: "Reply to Customer",
+      description:
+        "Write to the customer of the conversation you work on. The customer reads this text, and nothing else you write. The result says `sent` (the customer has it) or `drafted` (it waits in Gleap and a person sends it, so the customer has not read it yet). Either way it is handed over: do not send the same reply again. For a teammate's question use answer_teammate, for a note to the team tell_team.",
+      inputSchema: ReplyToCustomerArgs.shape,
+      annotations: REACHES_CUSTOMER,
+    },
+    ({ text }) =>
+      post({
+        route: "reply",
+        body: { text },
+        outcomes: {
+          sent: "Sent: the customer has your reply.",
+          drafted: "Drafted, not sent yet: a person reads your reply in Gleap and sends it. Do not send it again, and do not say that the customer has been told.",
+        },
+      }),
+  );
+
+  server.registerTool(
+    "answer_teammate",
+    {
+      title: "Answer Teammate",
+      description:
+        "Answer the teammate who asked you something in Gleap. They read it in the side pane next to the ticket, or in the conversation of a task that has no ticket; the customer never sees it. Use it when the task says a teammate waits for you. For a note nobody asked for use tell_team.",
+      inputSchema: AnswerTeammateArgs.shape,
+      annotations: WRITE,
+    },
+    ({ text }) => post({ route: "answer-teammate", body: { text }, outcomes: { sent: "Sent: the teammate who asked has your answer." } }),
+  );
+
+  server.registerTool(
+    "tell_team",
+    {
+      title: "Tell Team",
+      description:
+        "Leave an internal note on the ticket you work on, or in the conversation of a task that has no ticket. The whole team can read it; the customer never sees it. Use it for what the team should know, such as the cause of a problem. When you need a decision use ask_human: nobody has to answer a note.",
+      inputSchema: TellTeamArgs.shape,
+      annotations: WRITE,
+    },
+    ({ text }) => post({ route: "team-note", body: { text }, outcomes: { sent: "Noted on the ticket for the team." } }),
+  );
+
+  server.registerTool(
+    "ask_human",
+    {
+      title: "Ask Human",
+      description:
+        "Ask a person on the team to decide something you may not decide: money, deletions, account and plan changes, or a choice only the team can make. They read it as a card in Gleap; the customer never sees it. Nothing happens until they decide, and their decision comes back to you as a new task. Ask one question at a time, with the facts they need. When the customer asks for a person, set customerWantsPerson: the ticket is handed to the team at once, and Gleap tells the customer that a teammate takes over.",
+      inputSchema: AskHumanArgs.shape,
+      annotations: WRITE,
+    },
+    ({ question, facts, proposal, customerWantsPerson }) =>
+      post({
+        route: "ask-human",
+        body: { question, facts, ...(proposal ? { proposal } : {}), ...(customerWantsPerson ? { customerWantsPerson: true } : {}) },
+        outcomes: {
+          waiting: "Asked: this waits for a person on the team. Do not ask again and do not look for another way. Finish what does not depend on it, then end your turn: their decision comes back to you as a new task.",
+          handed_over: "Handed over: a person on the team has the ticket now, and Gleap tells the customer that a teammate takes over. Write nothing more to them and end your turn.",
+        },
+      }),
+  );
+};

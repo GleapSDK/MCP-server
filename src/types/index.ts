@@ -56,6 +56,11 @@ export type Creds = {
    * agent (utils/agentSession.ts). Absent for every other caller.
    */
   agentSessionId?: string;
+  /**
+   * `agentSessionId` when the Gleap Server says it is a work session (`x-gleap-session-purpose: work`). It only decides
+   * whether the connection gets that session's own tools (tools/workSession.tool.ts): the API checks the key on each call.
+   */
+  workSessionId?: string;
 };
 
 export interface GleapApiResponse<T = any> {

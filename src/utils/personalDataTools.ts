@@ -102,6 +102,11 @@ const MASKED_TOOLS = [
   "make_task",
   "list_ticket_tools",
   "call_ticket_tool",
+  // A work session's own tools: an answer can carry the customer's newer messages.
+  "reply_to_customer",
+  "answer_teammate",
+  "tell_team",
+  "ask_human",
   "list_skills",
   "get_skill",
 ] as const;

@@ -29,8 +29,23 @@ const sessionOf = (sessionId: string | undefined): string | null => {
   return SESSION_ID_RE.test(id) ? id : null;
 };
 
+const asksFirstOf = (tool: Record<string, unknown>): string => (tool.asksFirst === true ? " (asks first: each call waits for a person's yes)" : "");
+
 const toolLine = (tool: Record<string, unknown>): string =>
-  `- ${textOf(tool.name)}${tool.asksFirst === true ? " (asks first: each call waits for a person's yes)" : ""}: ${textOf(tool.description)}\n  input: ${JSON.stringify(tool.inputSchema ?? {})}`;
+  `- ${textOf(tool.name)}${asksFirstOf(tool)}: ${textOf(tool.description)}\n  input: ${JSON.stringify(tool.inputSchema ?? {})}`;
+
+/** A workspace with many connected tools: the whole list with every schema is too long to read, so it names them and one call shows a tool's input. */
+const LONG_LIST = 12;
+const SHORT_DESCRIPTION = 240;
+const HOW_TO_SEE_ONE = "Input schemas are left out of this long list: call list_ticket_tools again with `tool` set to a name to see that tool's input before you call it.";
+
+const shortDescriptionOf = (tool: Record<string, unknown>): string => textOf(tool.description).slice(0, SHORT_DESCRIPTION);
+const shortTool = (tool: Record<string, unknown>): Record<string, unknown> => ({
+  name: tool.name,
+  description: shortDescriptionOf(tool),
+  ...(tool.asksFirst === true ? { asksFirst: true } : {}),
+});
+const shortLine = (tool: Record<string, unknown>): string => `- ${textOf(tool.name)}${asksFirstOf(tool)}: ${shortDescriptionOf(tool)}`;
 
 /** What one call's outcome tells the agent: the words come from Gleap, the framing from here. */
 const outcomeResponse = (answer: Record<string, unknown>): GleapApiResponse => {
@@ -65,17 +80,27 @@ export const registerTicketToolTools = (server: McpServer): void => {
     {
       title: "List Ticket Tools",
       description:
-        "List the tools Gleap's own agent uses on a ticket that your coding session works and that have no tool of their own here: the customer's billing (look up invoices and subscriptions, a portal link, request a refund or another billing change) and their shop orders (look up an order, request a return or refund). Only the tools the workspace's rules let an agent use on this ticket are listed, each with its input schema. Call one with call_ticket_tool. Needs your Gleap coding session (sessionId).",
+        "List the tools Gleap's own agent uses on a ticket that your coding session works and that have no tool of their own here: the customer's billing (look up invoices and subscriptions, a portal link, request a refund or another billing change) and their shop orders (look up an order, request a return or refund). Only the tools the workspace's rules let an agent use on this ticket are listed, each with its input schema; a long list names the tools only, and `tool` shows one tool's input. Call one with call_ticket_tool. Needs your Gleap coding session (sessionId).",
       inputSchema: ListTicketToolsArgs.shape,
       annotations: { ...READ, idempotentHint: true },
     },
-    async ({ sessionId }): Promise<GleapApiResponse> => {
+    async ({ sessionId, tool }): Promise<GleapApiResponse> => {
       const session = sessionOf(sessionId);
       if (!session) return failure(NO_SESSION);
       const fetched = await gleapGetData(`/gleapcode/sessions/${session}/ticket-tools`);
       if ("error" in fetched) return fetched.error;
       const data = isRecord(fetched.data) ? fetched.data : {};
       const tools = Array.isArray(data.tools) ? data.tools.filter(isRecord) : [];
+      const named = textOf(tool);
+      if (named) {
+        const one = tools.find((entry) => textOf(entry.name) === named);
+        if (!one) return failure(`No ticket tool named ${named} here. Call list_ticket_tools without \`tool\` for the names.`);
+        return { content: [{ type: "text", text: toolLine(one) }], structuredContent: { ...data, tools: [one] } };
+      }
+      if (tools.length > LONG_LIST) {
+        const short = tools.map(shortTool);
+        return { content: [{ type: "text", text: `${short.map(shortLine).join("\n")}\n\n${HOW_TO_SEE_ONE}` }], structuredContent: { ...data, tools: short, note: HOW_TO_SEE_ONE } };
+      }
       const text = tools.length ? tools.map(toolLine).join("\n") : "No ticket tools on this ticket: the workspace has no billing or shop connected, or its rules leave them out.";
       return { content: [{ type: "text", text }], structuredContent: { ...data, tools } };
     },
@@ -93,7 +118,7 @@ export const registerTicketToolTools = (server: McpServer): void => {
     async ({ sessionId, tool, input }): Promise<GleapApiResponse> => {
       const session = sessionOf(sessionId);
       if (!session) return failure(NO_SESSION);
-      const response = await gleapPost(`/gleapcode/sessions/${session}/ticket-tools/${tool}`, { input: input ?? {} }, { timeoutMs: CALL_TIMEOUT_MS });
+      const response = await gleapPost(`/gleapcode/sessions/${session}/ticket-tools/${encodeURIComponent(tool)}`, { input: input ?? {} }, { timeoutMs: CALL_TIMEOUT_MS });
       if (response.isError) return response;
       return outcomeResponse(isRecord(response.structuredContent) ? response.structuredContent : {});
     },

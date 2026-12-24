@@ -75,7 +75,7 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Ask Human",
       description:
-        "Ask a person on the team to decide something you may not decide: money, deletions, account and plan changes, or a choice only the team can make. They read it as a card in Gleap; the customer never sees it. Nothing happens until they decide, and their decision comes back to you as a new task. Ask one question at a time, with the facts they need. When the customer asks for a person, set customerWantsPerson: the ticket is handed to the team at once, and you tell the customer that a teammate takes over.",
+        "Ask a person on the team to decide something you may not decide: money, deletions, account and plan changes, or a choice only the team can make. They read it as a card in Gleap; the customer never sees it. Nothing happens until they decide, and their decision comes back to you as a new task. Ask one question at a time, with the facts they need. When the customer asks for a person, set customerWantsPerson: the ticket is handed to the team at once, and Gleap tells the customer that a teammate takes over.",
       inputSchema: AskHumanArgs.shape,
       annotations: WRITE,
     },
@@ -85,7 +85,7 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
         body: { question, facts, ...(proposal ? { proposal } : {}), ...(customerWantsPerson ? { customerWantsPerson: true } : {}) },
         outcomes: {
           waiting: "Asked: this waits for a person on the team. Do not ask again and do not look for another way. Finish what does not depend on it, then end your turn: their decision comes back to you as a new task.",
-          handed_over: "Handed over: a person on the team has the ticket now. Tell the customer in one short reply that a teammate takes over, then end your turn.",
+          handed_over: "Handed over: a person on the team has the ticket now, and Gleap tells the customer that a teammate takes over. Write nothing more to them and end your turn.",
         },
       }),
   );

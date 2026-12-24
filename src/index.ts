@@ -57,7 +57,7 @@ import { registerTicketToolTools } from "./tools/ticketTools.tool.js";
 import { registerWorkflowTools } from "./tools/workflow.tool.js";
 import { registerWorkflowBuilderTools } from "./tools/workflowBuilder.tool.js";
 import { registerSetupTools } from "./tools/setup.tool.js";
-import { registerWorkSessionTools } from "./tools/workSession.tool.js";
+import { keepWorkSessionToolsLoaded, registerWorkSessionTools } from "./tools/workSession.tool.js";
 import { registerToolboxTools } from "./tools/toolbox.tool.js";
 import { registerKnowledgeTodoTools } from "./tools/knowledgeTodo.tool.js";
 import { limitToolsForChatGpt, toolNamesRegisteredBy } from "./utils/chatgptTools.js";
@@ -243,6 +243,7 @@ const buildServer = (creds: Creds | null): McpServer => {
   registerKaiSessionView(server);
   // MUST come after every tool registrar: they wrap the tools/list handler.
   linkToolsToKaiSessionView(server);
+  if (creds?.workSessionId) keepWorkSessionToolsLoaded(server);
   limitToolsForChatGpt(server, { hidden: notForChatGpt, onlyChatGpt: new Set([CODING_TASK_TOOL]) });
   if (creds?.hidePersonalData) unlistRefusedTools(server);
 

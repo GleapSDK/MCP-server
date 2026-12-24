@@ -18,6 +18,30 @@ const UNKNOWN_OUTCOME = "Gleap did not say what happened to this. Do not send it
 /** What the agent reads for each `status` the route answers with. */
 type Outcomes = Readonly<Record<string, string>>;
 
+/**
+ * The tools a work session calls in nearly every turn. Claude Code defers a connector's tools and loads them with a
+ * tool search first, which is one more model round before the first answer: these stay in the prompt from the start
+ * (measured on a teammate's question: 7.0 s to the answer became 4.7 s, 5 to 6 model calls became 4).
+ */
+const WORK_SESSION_CORE_TOOLS: ReadonlySet<string> = new Set(["reply_to_customer", "answer_teammate", "tell_team", "ask_human", "search_knowledgebase"]);
+
+/**
+ * Mark the core tools as always loaded in `tools/list`. MCP SDK 1.17 has no `_meta` on registerTool, so the list
+ * handler is wrapped, as linkToolsToKaiSessionView does: call AFTER every tool is registered.
+ */
+export const keepWorkSessionToolsLoaded = (server: McpServer): void => {
+  const handlers = (server.server as any)?._requestHandlers as Map<string, (req: any, extra: any) => Promise<any>> | undefined;
+  const inner = handlers?.get("tools/list");
+  if (!handlers || !inner) return;
+  handlers.set("tools/list", async (req, extra) => {
+    const res = await inner(req, extra);
+    for (const tool of res?.tools ?? []) {
+      if (WORK_SESSION_CORE_TOOLS.has(tool.name)) tool._meta = { ...(tool._meta ?? {}), "anthropic/alwaysLoad": true };
+    }
+    return res;
+  });
+};
+
 export const registerWorkSessionTools = (server: McpServer, sessionId: string): void => {
   const post = async (args: { route: string; body: Record<string, unknown>; outcomes: Outcomes }): Promise<GleapApiResponse> => {
     const response = await gleapPost(`/gleapcode/sessions/${sessionId}/work/${args.route}`, args.body);

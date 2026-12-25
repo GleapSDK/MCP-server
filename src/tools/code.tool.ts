@@ -3,6 +3,9 @@ import { AskCodeArgs } from "../schemas/code.schema.js";
 import { GleapApiResponse } from "../types/index.js";
 import { gleapPost } from "../utils/api.js";
 
+// The analyzer starts a machine, loads the repositories and reads them.
+const ASK_TIMEOUT_MS = 5 * 60_000;
+
 export const registerCodeTools = (server: McpServer) => {
   server.registerTool(
     "ask_code",
@@ -18,7 +21,7 @@ export const registerCodeTools = (server: McpServer) => {
       },
     },
     async ({ question }): Promise<GleapApiResponse> => {
-      return gleapPost("/code/ask", { question });
+      return gleapPost("/code/ask", { question }, { timeoutMs: ASK_TIMEOUT_MS });
     },
   );
 };

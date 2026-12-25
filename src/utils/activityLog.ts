@@ -967,3 +967,6 @@ export const activityLogText = (log: ActivityLog): string => {
   // `head` always has keys, so its JSON ends with "\n}".
   return `${headJson.slice(0, -2)},\n  "timeline": ${timelineJson}\n}`;
 };
+
+/** Throwaway helper of a live check of the review bot; the pull request is closed, not merged. */
+export const clampToRange = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max);

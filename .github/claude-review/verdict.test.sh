@@ -263,8 +263,8 @@ check notes-shown "a pass with notes is still approved and lists them" \
    and ((.[0].body | index("### Notes")) < (.[0].body | index("### Not verified")))'
 
 VERDICT_JSON="$(with_notes "$pass" "[$note,$note,$note,$note,$note,$note]")" run notes-capped
-check notes-capped "at most five notes are shown" \
-  '.[0].event == "APPROVE" and ([.[0].body | scan("Derived state")] | length) == 5'
+check notes-capped "at most two notes are shown" \
+  '.[0].event == "APPROVE" and ([.[0].body | scan("Derived state")] | length) == 2'
 
 VERDICT_JSON="$(with_notes "$fail" "[$note]")" run notes-on-fail
 check notes-on-fail "a fail with notes still requests changes" \
@@ -320,10 +320,9 @@ expect merge-held "the review says why it was not merged" \
 
 VERDICT_JSON="$(with_notes "$pass" "[$note]")" run merge-notes
 check merge-notes "a pass with notes is approved" 'length == 1 and .[0].event == "APPROVE"'
-expect merge-notes "a pass with notes is not merged" test "$(lines merge-notes graphql)$(lines merge-notes merges)" = 00
-expect merge-notes "Slack hears about an approval with notes" \
-  slack_has merge-notes 'length == 1 and (.[0].text | startswith("🟡 *Waiting for a merge* · <https://github.com/GleapSDK/Server/pull/7|Server #7: Fix the paging> · by lukas\n> Looks right.\n"))
-    and (.[0].text | endswith("→ Approved, but not merged because of 1 note. Read it, then merge or fix."))'
+expect merge-notes "and merged like one without" \
+  grep -q -e 'enablePullRequestAutoMerge.*id=PR_node1.*sha=abc123' "$work/merge-notes/graphql"
+expect merge-notes "and nothing goes to Slack" test "$(lines merge-notes slack)" = 0
 
 FAKE_FILES=$'.github/workflows/ci.yml' VERDICT_JSON="$pass" run merge-protected
 expect merge-protected "a PR that needs a person is not merged" test "$(lines merge-protected graphql)$(lines merge-protected merges)" = 00
@@ -408,6 +407,27 @@ expect unreadable-slack "Slack hears when the verdict cannot be read" \
   slack_has unreadable-slack 'length == 1 and (.[0].text | contains("⚠️ *Review failed*")) and (.[0].text | contains("#7: Fix the paging"))
     and (.[0].text | endswith("→ Nothing was posted on the PR. Re-run the review or review it by hand."))'
 
+# The label skip-review: no review ran, so there is no answer to read, and the PR merges like a clean pass.
+SKIP_REVIEW=on VERDICT_JSON="" run skipped
+check skipped "skip-review approves without a review and says so" \
+  'length == 1 and .[0].event == "APPROVE" and .[0].commit_id == "abc123"
+   and (.[0].body | startswith("## ⏭️ Review skipped\n\nNo review ran, because the pull request carries the `skip-review` label."))
+   and (.[0].body | contains("Merges automatically once the required checks pass."))
+   and (.[0].body | contains("What was checked") | not)'
+expect skipped "and merges once the checks pass" test "$(enabled skipped)" = 1
+
+SKIP_REVIEW=on VERDICT_JSON="" FAKE_FILES=$'src/a.ts\n.github/workflows/ci.yml' run skipped-protected
+check skipped-protected "a protected path still needs a person" 'length == 1 and .[0].event == "COMMENT"'
+expect skipped-protected "and is not merged" test "$(enabled skipped-protected)$(lines skipped-protected merges)" = 00
+
+SKIP_REVIEW=on VERDICT_JSON="" FAKE_LABELS="skip-review,no-auto-merge" run skipped-held
+check skipped-held "with no-auto-merge as well it is approved" 'length == 1 and .[0].event == "APPROVE"'
+expect skipped-held "and a person merges it" test "$(enabled skipped-held)$(lines skipped-held merges)" = 00
+
+SKIP_REVIEW=on VERDICT_JSON="" FAKE_REQUIRED="ci" run skipped-no-checks
+expect skipped-no-checks "nothing merges when the branch does not require the checks" \
+  test "$(enabled skipped-no-checks)$(lines skipped-no-checks merges)" = 00
+
 AUTO_MERGE="" VERDICT_JSON="$pass" run merge-off
 check merge-off "with auto-merge off a clean pass is approved" 'length == 1 and .[0].event == "APPROVE"'
 expect merge-off "and nothing is merged" test "$(lines merge-off graphql)$(lines merge-off merges)" = 00
@@ -415,10 +435,6 @@ expect merge-off "and nothing is merged" test "$(lines merge-off graphql)$(lines
 FAKE_HEAD=def456 VERDICT_JSON="$pass" run merge-head-moved
 expect merge-head-moved "nothing is merged when the PR has newer commits" \
   test "$(lines merge-head-moved graphql)$(lines merge-head-moved merges)" = 00
-
-VERDICT_JSON="$(with_notes "$pass" "[$note,$note,$note]")" run slack-notes-plural
-expect slack-notes-plural "several notes read as plural" \
-  slack_has slack-notes-plural '.[0].text | endswith("because of 3 notes. Read them, then merge or fix.")'
 
 VERDICT_JSON='{"verdict":"fail","outcome":"One bug.","checks":[{"category":"logic","subject":"Paging","result":"issue","note":"Skips a page."}],"not_verified":[],"findings":[{"file":"src/a.ts","line":10,"title":"Bug","failure_scenario":"x"}]}' run slack-one-finding
 expect slack-one-finding "one finding reads as singular" \

@@ -103,10 +103,16 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
       inputSchema: AskHumanArgs.shape,
       annotations: WRITE,
     },
-    ({ question, facts, proposal, customerWantsPerson }) =>
+    ({ question, facts, proposal, yesLabel, noLabel, customerWantsPerson }) =>
       post({
         route: "ask-human",
-        body: { question, facts, ...(proposal ? { proposal } : {}), ...(customerWantsPerson ? { customerWantsPerson: true } : {}) },
+        body: {
+          question,
+          facts,
+          ...(proposal ? { proposal } : {}),
+          ...(yesLabel && noLabel ? { yesLabel, noLabel } : {}),
+          ...(customerWantsPerson ? { customerWantsPerson: true } : {}),
+        },
         outcomes: {
           waiting: "Asked: this waits for a person on the team. Do not ask again and do not look for another way. Finish what does not depend on it, then end your turn: their decision comes back to you as a new task.",
           handed_over: "Handed over: a person on the team has the ticket now, and Gleap tells the customer that a teammate takes over. Write nothing more to them and end your turn.",

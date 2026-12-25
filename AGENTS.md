@@ -75,3 +75,5 @@ Keep going while a step needs no input. Stop and ask before:
 ## Production
 
 How `main` reaches production is configured outside this repository; there is no deploy workflow here. Treat a merge to `main` as a release to both regions. `engines` in `package.json` holds the minimum Node version (22.23.4, a security release). Configuration is in `README.md` under "Configuration".
+
+Every push to an open pull request starts a paid AI review, and after three of them the bot stops reviewing that pull request. So push once, when the change is finished and checked, and fix all findings of a review in one push. The label `skip-review` approves a pull request without the review. Set it only when a person asks for it.

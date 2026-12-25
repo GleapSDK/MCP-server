@@ -47,3 +47,10 @@ export const bulkQueryOf = ({ type, status, title, tags, processingUser, created
   });
   return { type, status, filter: JSON.stringify(conditions) };
 };
+
+/** Splits the items into groups of `size` for the bulk endpoint. Every item is in one group; the last group may be shorter. */
+export const inGroups = <T>(items: readonly T[], size: number): T[][] => {
+  const groups: T[][] = [];
+  for (let start = 0; start + size <= items.length; start += size) groups.push(items.slice(start, start + size));
+  return groups;
+};

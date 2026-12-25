@@ -116,7 +116,7 @@ export const registerFeatureRequestTools = (server: McpServer) => {
     {
       title: "Subscribe to Feature Request",
       description:
-        "Add a customer's vote to a feature request, so they are notified when it ships. On a ticket it works only for a customer with a verified login: for anyone else nothing is recorded, so never ask them for an email address for this; give them the request's link from search_feature_requests to vote there themselves. Safe to call repeatedly — no-ops when the customer is already subscribed. Takes the id from search_feature_requests, get_feature_request or a duplicate response (or the ticket number). The result carries the request's `status` and `shareUrl` (null when it is not public yet): tell the customer they are subscribed, state only that status, and repeat the link verbatim.",
+        "Add a customer's vote to a feature request, so they are notified when it ships. A run that answers a customer who is not verified is refused here and records nothing: there, never ask the customer for an email address for this; give them the request's link from search_feature_requests to vote there themselves. Safe to call repeatedly — no-ops when the customer is already subscribed. Takes the id from search_feature_requests, get_feature_request or a duplicate response (or the ticket number). The result carries the request's `status` and `shareUrl` (null when it is not public yet): tell the customer they are subscribed, state only that status, and repeat the link verbatim.",
       inputSchema: SubscribeToFeatureRequestArgs.shape,
       annotations: {
         readOnlyHint: false,

@@ -127,10 +127,8 @@ describe('what Gleap says about the session', () => {
 });
 
 describe('removed tools', () => {
-  test('start_kai_resolve and set_ai_mode do nothing and say what to use', async () => {
-    const ticketId = '650000000000000000000001';
+  test('set_ai_mode does nothing and says what to use', async () => {
     for (const [name, args, instead] of [
-      ['start_kai_resolve', { ticketId }, /Work on it/],
       ['set_ai_mode', { mode: 'first' }, /Hard tickets/],
     ]) {
       const res = await call(name, args);

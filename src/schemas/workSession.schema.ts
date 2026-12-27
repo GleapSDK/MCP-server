@@ -18,7 +18,7 @@ export const TellTeamArgs = z.object({
 
 export const AskHumanArgs = z.object({
   question: z.string().trim().min(1).max(500).describe('The one decision you need, as a question a person can answer without reading the ticket ("Refund the second charge of $49.00?").'),
-  facts: z.string().trim().min(1).max(8_000).describe("What the decision rests on: only what you saw for this case, and what you could not check. Markdown works."),
+  facts: z.string().trim().min(1).max(8_000).describe("What happened in one short sentence first (it stands on the card), then what the decision rests on: only what you saw for this case, and what you could not check. Markdown works."),
   proposal: z.string().trim().min(1).max(2_000).optional().describe("What you would do, and why in one sentence. Leave out when you have no pick."),
   yesLabel: z.string().trim().min(1).max(40).optional().describe('For a yes or no question: the button that says yes, in one to three words that name the action ("Add them", "Refund it"). Goes with noLabel; leave both out when the answer needs words.'),
   noLabel: z.string().trim().min(1).max(40).optional().describe('The button that says no ("Don\'t add", "Keep the charge").'),

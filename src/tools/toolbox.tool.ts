@@ -10,7 +10,6 @@ import {
   GetSupportHoursArgs,
   PublishArticleDraftArgs,
   SaveArticleDraftArgs,
-  StartKaiResolveArgs,
   UpdateOfficeHoursArgs,
   UpdateSlaArgs,
   UpdateSnippetArgs,
@@ -19,7 +18,6 @@ import { GleapApiResponse } from "../types/index.js";
 import { getCredsOrThrow } from "../utils/credentials.js";
 import { type BulkResultRow, bulkPayloadsOf, bulkResultMessage, bulkSelectionOf, NO_TICKET_MATCHED } from "../utils/bulkTickets.js";
 import { overviewSuggestionsOf, suggestionsUnavailableOf } from "../utils/knowledgeGaps.js";
-import { REMOVED_TOOL_ANNOTATIONS, removedToolResponse } from "../utils/removedTool.js";
 import {
   gleapGetData,
   gleapPost,
@@ -166,25 +164,6 @@ export const registerToolboxTools = (server: McpServer) => {
         message: total === 0 ? NO_TICKET_MATCHED : bulkResultMessage({ action: args.action, results, total }),
       });
     },
-  );
-
-  // Removed (Hard tickets, SPEC §1/§8): Kai Resolve is Kai Support's
-  // hard-ticket mode now, started from the ticket. Kept as a stub for one
-  // release (utils/removedTool.ts).
-  server.registerTool(
-    "start_kai_resolve",
-    {
-      title: "Escalate to Kai Support (removed)",
-      description:
-        "Removed: Kai Resolve is now Kai Support's hard-ticket mode, and this tool does nothing. A hard ticket starts from the ticket in Gleap (Work on it), or on its own when the project starts hard tickets automatically (AI agents › Kai Support › Hard tickets).",
-      inputSchema: StartKaiResolveArgs.shape,
-      annotations: REMOVED_TOOL_ANNOTATIONS,
-    },
-    async (): Promise<GleapApiResponse> =>
-      removedToolResponse(
-        "start_kai_resolve",
-        "Kai Resolve is now Kai Support's hard-ticket mode. Ask a teammate to click Work on it on the ticket in Gleap (Kai Support then works on it in Kai Code Cloud or on a Bridge machine), or have the project start hard tickets automatically under AI agents › Kai Support › Hard tickets.",
-      ),
   );
 
   server.registerTool(

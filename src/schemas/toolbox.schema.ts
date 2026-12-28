@@ -52,16 +52,6 @@ export const BulkUpdateTicketsArgs = z.object({
   snoozeMinutes: z.number().int().min(5).max(60 * 24 * 90).optional().describe("snooze: for how long, in minutes."),
 });
 
-/** Removed tool, kept for one release (toolbox.tool.ts): its schema as it was. */
-export const StartKaiResolveArgs = z.object({
-  ticketId: objectId.describe("Ignored: this tool was removed and changes nothing. A hard ticket starts with Work on it on the ticket in Gleap."),
-  guidance: z
-    .string()
-    .max(2000)
-    .optional()
-    .describe("Ignored: this tool was removed."),
-});
-
 const localizedText = z
   .record(z.string(), z.string().trim().min(1))
   .refine((value) => Object.keys(value).length > 0, "Provide at least one locale");

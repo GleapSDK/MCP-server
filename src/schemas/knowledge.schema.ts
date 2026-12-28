@@ -10,7 +10,7 @@ export const SearchKnowledgebaseArgs = z.object({
     .string()
     .optional()
     .describe(
-      "Filter results to a specific document type (e.g., 'helpcenter', 'custom', 'code')"
+      "Only results of one document type: 'article' (help center articles) or 'url' (web pages the team added). Leave out to search everything."
     ),
   internally: z
     .boolean()

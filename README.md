@@ -107,7 +107,6 @@ The deep link that starts a session carries only one line with the session id. T
 | `get_setup_status` | Where the project stands for AI support: the Hard tickets settings (`hardTickets`: on a click or automatically, on Kai Code Cloud or a Bridge machine; `ticketDone`: thank-you and review ask), the default team, and (admins of a new workspace) the signup steps left |
 | `get_agents` | The project's AI agents: name, live or draft, customer-facing or team |
 | `set_ai_mode` | Removed (stub for one release): AI-first and AI-assisted are gone; does nothing and points to `update_workflow` and the Hard tickets settings |
-| `start_kai_resolve` | Removed (stub for one release): Kai Resolve is Kai Support's hard-ticket mode, started with Work on it on the ticket or automatically; does nothing and says so |
 | `update_workflow` | Change which channels a workflow runs on (`addChannels` / `removeChannels`) and whether it is live; never its steps |
 | `get_workflow_build_options` | What a workflow can use, by name: teams, tags, Your API endpoints, webhooks, integrations, sequences, contact fields, message variables |
 | `get_workflow_steps` | One workflow step by step, with path ids and step numbers, what could go live and the hashes `publish_workflow_draft` needs |

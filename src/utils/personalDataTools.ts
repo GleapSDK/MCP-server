@@ -63,6 +63,7 @@ const MASKED_TOOLS = [
   "merge_tickets",
   "bulk_update_tickets",
   "answer_ticket_card",
+  "tell_operator",
   "run_ticket_workflow",
   "get_workflows_available_for_ticket",
   "get_ticket_messages",

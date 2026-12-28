@@ -37,6 +37,10 @@ const toolLine = (tool: Record<string, unknown>): string =>
 /** A workspace with many connected tools: the whole list with every schema is too long to read, so it names them and one call shows a tool's input. */
 const LONG_LIST = 12;
 const SHORT_DESCRIPTION = 240;
+/** Some agents read only the first 10,000 characters of an answer and lose the middle: a longer list is names alone. */
+const READABLE_CHARACTERS = 9_000;
+const MAX_FOUND = 5;
+const HOW_TO_FIND_ONE = "These are the names alone. Before you call one, call list_ticket_tools again with `tool` set to its name, or with `search` and one or two words (e.g. banner), to see what it does and its input. Those marked * wait for a person's yes.";
 const HOW_TO_SEE_ONE = "Input schemas are left out of this long list: call list_ticket_tools again with `tool` set to a name to see that tool's input before you call it.";
 
 const shortDescriptionOf = (tool: Record<string, unknown>): string => textOf(tool.description).slice(0, SHORT_DESCRIPTION);
@@ -46,6 +50,23 @@ const shortTool = (tool: Record<string, unknown>): Record<string, unknown> => ({
   ...(tool.asksFirst === true ? { asksFirst: true } : {}),
 });
 const shortLine = (tool: Record<string, unknown>): string => `- ${textOf(tool.name)}${asksFirstOf(tool)}: ${shortDescriptionOf(tool)}`;
+
+const nameOf = (tool: Record<string, unknown>): string => `${textOf(tool.name)}${tool.asksFirst === true ? "*" : ""}`;
+
+/** The tools that fit the words best: a word in the name counts more than one in the description. */
+const foundTools = (tools: Record<string, unknown>[], search: string): Record<string, unknown>[] => {
+  const words = search.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2);
+  const scoreOf = (tool: Record<string, unknown>): number => {
+    const [name, description] = [textOf(tool.name).toLowerCase(), textOf(tool.description).toLowerCase()];
+    return words.reduce((score, word) => score + (name.includes(word) ? 3 : 0) + (description.includes(word) ? 1 : 0), 0);
+  };
+  return tools
+    .map((tool) => ({ tool, score: scoreOf(tool) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_FOUND)
+    .map(({ tool }) => tool);
+};
 
 /** What one call's outcome tells the agent: the words come from Gleap, the framing from here. */
 const outcomeResponse = (answer: Record<string, unknown>): GleapApiResponse => {
@@ -80,11 +101,11 @@ export const registerTicketToolTools = (server: McpServer): void => {
     {
       title: "List Ticket Tools",
       description:
-        "List the tools Gleap's own agent uses on a ticket that your coding session works and that have no tool of their own here: the customer's billing (look up invoices and subscriptions, a portal link, request a refund or another billing change) and their shop orders (look up an order, request a return or refund). Only the tools the workspace's rules let an agent use on this ticket are listed, each with its input schema; a long list names the tools only, and `tool` shows one tool's input. Call one with call_ticket_tool. Needs your Gleap coding session (sessionId).",
+        "List the tools Gleap's own agent uses on a ticket that your coding session works and that have no tool of their own here: the customer's billing (look up invoices and subscriptions, a portal link, request a refund or another billing change) and their shop orders (look up an order, request a return or refund). Only the tools the workspace's rules let an agent use on this ticket are listed, each with its input schema; a long list names the tools only: `tool` shows one tool's input, `search` the tools that fit a few words. Call one with call_ticket_tool. Needs your Gleap coding session (sessionId).",
       inputSchema: ListTicketToolsArgs.shape,
       annotations: { ...READ, idempotentHint: true },
     },
-    async ({ sessionId, tool }): Promise<GleapApiResponse> => {
+    async ({ sessionId, tool, search }): Promise<GleapApiResponse> => {
       const session = sessionOf(sessionId);
       if (!session) return failure(NO_SESSION);
       const fetched = await gleapGetData(`/gleapcode/sessions/${session}/ticket-tools`);
@@ -97,8 +118,18 @@ export const registerTicketToolTools = (server: McpServer): void => {
         if (!one) return failure(`No ticket tool named ${named} here. Call list_ticket_tools without \`tool\` for the names.`);
         return { content: [{ type: "text", text: toolLine(one) }], structuredContent: { ...data, tools: [one] } };
       }
+      const words = textOf(search);
+      if (words) {
+        const found = foundTools(tools, words);
+        const text = found.length ? found.map(toolLine).join("\n") : `No ticket tool here matches "${words}". Call list_ticket_tools without \`search\` for all names.`;
+        return { content: [{ type: "text", text }], structuredContent: { ...data, tools: found } };
+      }
       if (tools.length > LONG_LIST) {
         const short = tools.map(shortTool);
+        if (JSON.stringify(short).length > READABLE_CHARACTERS) {
+          const names = tools.map(nameOf);
+          return { content: [{ type: "text", text: `${names.join(", ")}\n\n${HOW_TO_FIND_ONE}` }], structuredContent: { ...data, tools: names, note: HOW_TO_FIND_ONE } };
+        }
         return { content: [{ type: "text", text: `${short.map(shortLine).join("\n")}\n\n${HOW_TO_SEE_ONE}` }], structuredContent: { ...data, tools: short, note: HOW_TO_SEE_ONE } };
       }
       const text = tools.length ? tools.map(toolLine).join("\n") : "No ticket tools on this ticket: the workspace has no billing or shop connected, or its rules leave them out.";

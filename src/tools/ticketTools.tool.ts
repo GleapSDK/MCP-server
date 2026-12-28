@@ -16,6 +16,8 @@ const READ = { readOnlyHint: true, destructiveHint: false, openWorldHint: false 
 /** The outcomes Gleap answers with (the Server's OutsideToolOutcome). */
 const OUTCOMES = { ran: "ran", refused: "refused", waits: "waits_for_approval" } as const;
 
+const LIST_TOOL = "list_ticket_tools";
+
 const NO_SESSION = "Pass sessionId: the 24-char Gleap coding-session id of the ticket you work on (your kickoff or a report_progress result names it).";
 
 /** A connected app or a feature request check can take longer than Gleap's own answers; the Server decides, runs and answers in one call. */
@@ -95,9 +97,41 @@ const outcomeResponse = (answer: Record<string, unknown>): GleapApiResponse => {
   };
 };
 
+/** The list, one tool of it, or the tools that fit a few words: also what a call to the list through call_ticket_tool gets. */
+const listTicketTools = async ({ sessionId, tool, search }: { sessionId?: string; tool?: string; search?: string }): Promise<GleapApiResponse> => {
+  const session = sessionOf(sessionId);
+  if (!session) return failure(NO_SESSION);
+  const fetched = await gleapGetData(`/gleapcode/sessions/${session}/ticket-tools`);
+  if ("error" in fetched) return fetched.error;
+  const data = isRecord(fetched.data) ? fetched.data : {};
+  const tools = Array.isArray(data.tools) ? data.tools.filter(isRecord) : [];
+  const named = textOf(tool);
+  if (named) {
+    const one = tools.find((entry) => textOf(entry.name) === named);
+    if (!one) return failure(`No ticket tool named ${named} here. If ${named} is one of your own tools, call it directly by its name. Call list_ticket_tools without \`tool\` for the names of the ticket tools.`);
+    return { content: [{ type: "text", text: toolLine(one) }], structuredContent: { ...data, tools: [one] } };
+  }
+  const words = textOf(search);
+  if (words) {
+    const found = foundTools(tools, words);
+    const text = found.length ? found.map(toolLine).join("\n") : `No ticket tool here matches "${words}". Call list_ticket_tools without \`search\` for all names.`;
+    return { content: [{ type: "text", text }], structuredContent: { ...data, tools: found } };
+  }
+  if (tools.length > LONG_LIST) {
+    const short = tools.map(shortTool);
+    if (JSON.stringify(short).length > READABLE_CHARACTERS) {
+      const names = tools.map(nameOf);
+      return { content: [{ type: "text", text: `${names.join(", ")}\n\n${HOW_TO_FIND_ONE}` }], structuredContent: { ...data, tools: names, note: HOW_TO_FIND_ONE } };
+    }
+    return { content: [{ type: "text", text: `${short.map(shortLine).join("\n")}\n\n${HOW_TO_SEE_ONE}` }], structuredContent: { ...data, tools: short, note: HOW_TO_SEE_ONE } };
+  }
+  const text = tools.length ? tools.map(toolLine).join("\n") : "No ticket tools on this ticket: the workspace has no billing or shop connected, or its rules leave them out.";
+  return { content: [{ type: "text", text }], structuredContent: { ...data, tools } };
+};
+
 export const registerTicketToolTools = (server: McpServer): void => {
   server.registerTool(
-    "list_ticket_tools",
+    LIST_TOOL,
     {
       title: "List Ticket Tools",
       description:
@@ -105,36 +139,7 @@ export const registerTicketToolTools = (server: McpServer): void => {
       inputSchema: ListTicketToolsArgs.shape,
       annotations: { ...READ, idempotentHint: true },
     },
-    async ({ sessionId, tool, search }): Promise<GleapApiResponse> => {
-      const session = sessionOf(sessionId);
-      if (!session) return failure(NO_SESSION);
-      const fetched = await gleapGetData(`/gleapcode/sessions/${session}/ticket-tools`);
-      if ("error" in fetched) return fetched.error;
-      const data = isRecord(fetched.data) ? fetched.data : {};
-      const tools = Array.isArray(data.tools) ? data.tools.filter(isRecord) : [];
-      const named = textOf(tool);
-      if (named) {
-        const one = tools.find((entry) => textOf(entry.name) === named);
-        if (!one) return failure(`No ticket tool named ${named} here. Call list_ticket_tools without \`tool\` for the names.`);
-        return { content: [{ type: "text", text: toolLine(one) }], structuredContent: { ...data, tools: [one] } };
-      }
-      const words = textOf(search);
-      if (words) {
-        const found = foundTools(tools, words);
-        const text = found.length ? found.map(toolLine).join("\n") : `No ticket tool here matches "${words}". Call list_ticket_tools without \`search\` for all names.`;
-        return { content: [{ type: "text", text }], structuredContent: { ...data, tools: found } };
-      }
-      if (tools.length > LONG_LIST) {
-        const short = tools.map(shortTool);
-        if (JSON.stringify(short).length > READABLE_CHARACTERS) {
-          const names = tools.map(nameOf);
-          return { content: [{ type: "text", text: `${names.join(", ")}\n\n${HOW_TO_FIND_ONE}` }], structuredContent: { ...data, tools: names, note: HOW_TO_FIND_ONE } };
-        }
-        return { content: [{ type: "text", text: `${short.map(shortLine).join("\n")}\n\n${HOW_TO_SEE_ONE}` }], structuredContent: { ...data, tools: short, note: HOW_TO_SEE_ONE } };
-      }
-      const text = tools.length ? tools.map(toolLine).join("\n") : "No ticket tools on this ticket: the workspace has no billing or shop connected, or its rules leave them out.";
-      return { content: [{ type: "text", text }], structuredContent: { ...data, tools } };
-    },
+    listTicketTools,
   );
 
   server.registerTool(
@@ -147,6 +152,7 @@ export const registerTicketToolTools = (server: McpServer): void => {
       annotations: WRITE,
     },
     async ({ sessionId, tool, input }): Promise<GleapApiResponse> => {
+      if (tool === LIST_TOOL) return listTicketTools({ sessionId, tool: textOf(input?.tool), search: textOf(input?.search) });
       const session = sessionOf(sessionId);
       if (!session) return failure(NO_SESSION);
       const response = await gleapPost(`/gleapcode/sessions/${session}/ticket-tools/${encodeURIComponent(tool)}`, { input: input ?? {} }, { timeoutMs: CALL_TIMEOUT_MS });

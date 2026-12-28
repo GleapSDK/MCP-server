@@ -58,6 +58,7 @@ import { registerTellOperatorTool } from "./tools/tellOperator.tool.js";
 import { registerWorkflowTools } from "./tools/workflow.tool.js";
 import { registerWorkflowBuilderTools } from "./tools/workflowBuilder.tool.js";
 import { registerSetupTools } from "./tools/setup.tool.js";
+import { finishOpenCalls } from "./utils/shutdown.js";
 import { keepWorkSessionToolsLoaded, registerWorkSessionTools } from "./tools/workSession.tool.js";
 import { registerToolboxTools } from "./tools/toolbox.tool.js";
 import { registerKnowledgeTodoTools } from "./tools/knowledgeTodo.tool.js";
@@ -498,6 +499,7 @@ app.use(
 
 startLoopWatchdog(LOOP_STALL_EXIT_MS);
 
-app.listen(PORT, () => {
+const httpServer = app.listen(PORT, () => {
   console.log(`[gleap-mcp] listening on http://localhost:${PORT}${MCP_PATH}`);
 });
+process.once("SIGTERM", finishOpenCalls(httpServer));

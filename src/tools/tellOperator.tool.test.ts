@@ -67,20 +67,29 @@ describe("tell_operator", () => {
     assert.equal(result.structuredContent?.reachedOperator, true);
   });
 
-  test("nobody holds the ticket: the words are only a note, and the result says Operator did not get them", async () => {
+  test("nobody holds the ticket: the words are only a note, and the result says Operator does not work on them", async () => {
     const result = await call({ ticketId: TICKET, text: WORDS });
     assert.deepEqual(writes(), [{ method: "post", path: "/tell", data: { text: WORDS } }]);
     assert.equal(result.structuredContent?.reachedOperator, false);
-    assert.match(textOf(result), /Operator did not get/);
+    assert.match(textOf(result), /Operator does not work on this ticket/);
     assert.ok(textOf(result).includes(KEPT));
     assert.match(textOf(result), /giveTicket/);
   });
 
   test("another agent holds the ticket: the result names it instead of Operator", async () => {
     replies["get "] = { data: { agent: { name: "Kai Support", kai: true, firstLine: true, paused: false }, mayUseOperator: true } };
+    replies["get /operator-log"] = { data: { entries: [{ event: "passed_on", text: "Passed on to Kai Support as a note for this ticket." }] } };
     const result = await call({ ticketId: TICKET, text: WORDS });
     assert.equal(result.structuredContent?.reachedOperator, false);
     assert.match(textOf(result), /Kai Support/);
+  });
+
+  test("where the words went cannot be read: the result does not guess", async () => {
+    replies["get /operator-log"] = { status: 403, data: { message: "Permission denied" } };
+    const result = await call({ ticketId: TICKET, text: WORDS });
+    assert.equal(result.isError, undefined);
+    assert.equal(result.structuredContent?.reachedOperator, false);
+    assert.doesNotMatch(textOf(result), /note/);
   });
 
   test("Operator is paused on the ticket: the words did not reach it", async () => {

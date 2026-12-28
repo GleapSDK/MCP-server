@@ -8,6 +8,7 @@ export const ListTicketToolsArgs = z.object({
     .max(64)
     .optional()
     .describe("One tool's name from the list, to see its whole description and input schema. Leave out to list all tools."),
+  search: z.string().max(100).optional().describe("One or two words for what you want to do (e.g. banner, opening hours): the tools that fit best, with their input schemas."),
 });
 
 export const CallTicketToolArgs = z.object({

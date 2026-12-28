@@ -64,6 +64,18 @@ describe("list_ticket_tools", () => {
     assert.match(JSON.stringify(result.structuredContent?.tools), /"name":"billing_request_change"/);
   });
 
+  test("a list too long to read whole is names alone, and a search shows the tools that fit with their input", async () => {
+    const inputSchema = { type: "object", properties: { type: { type: "string" } } };
+    const others = Array.from({ length: 150 }, (_, index) => ({ name: `get_thing_${index}`, description: "Reads one thing of the workspace. ".repeat(8), inputSchema }));
+    answer = { sessionId: SESSION, ticketId: null, tools: [...others, { name: "create_outbound_draft", description: "Create a banner or tour as a draft.", inputSchema, asksFirst: true }] };
+    const all = await call("list_ticket_tools", { sessionId: SESSION });
+    assert.ok(JSON.stringify(all).length < 10_000);
+    assert.match(textOf(all), /get_thing_149, create_outbound_draft\*/);
+    const found = await call("list_ticket_tools", { sessionId: SESSION, search: "a banner" });
+    assert.match(textOf(found), /^- create_outbound_draft.*\n {2}input: /);
+    assert.doesNotMatch(textOf(found), /get_thing/);
+  });
+
   test("without a session id it uses the session the connection names, and asks for one when there is none", async () => {
     answer = { sessionId: SESSION, ticketId: "t1", tools: [] };
     await call("list_ticket_tools", {}, { agentSessionId: SESSION });

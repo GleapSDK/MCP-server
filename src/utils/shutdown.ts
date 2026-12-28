@@ -13,8 +13,11 @@ export const finishOpenCalls = (server: Server, { graceMs = GRACE_MS, exit = pro
   return () => {
     if (isEnding) return;
     isEnding = true;
-    // A client keeps its connection for the next call: that one belongs to the new process.
-    server.on("request", (_req, res) => res.setHeader("connection", "close"));
+    // A client keeps its connection for the next call: that one belongs to the new process. Before the app's own
+    // listener, which may have answered already when a later one runs.
+    server.prependListener("request", (_req, res) => {
+      res.setHeader("connection", "close");
+    });
     server.close(() => exit(0));
     server.closeIdleConnections();
     setTimeout(() => exit(0), graceMs).unref();

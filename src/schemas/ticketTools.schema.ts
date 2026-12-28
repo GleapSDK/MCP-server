@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { SESSION_ID } from "./session.schema.js";
 
+/** Some models fill in "" for a field they leave out: the connection's session then counts, as without it. */
+const OWN_SESSION_ID = z.string().regex(/^([a-f0-9]{24})?$/i, "must be the 24-char Gleap coding-session id").optional().describe(SESSION_ID.description ?? "");
+
 export const ListTicketToolsArgs = z.object({
-  sessionId: SESSION_ID,
+  sessionId: OWN_SESSION_ID,
   tool: z
     .string()
     .max(64)
@@ -12,7 +15,7 @@ export const ListTicketToolsArgs = z.object({
 });
 
 export const CallTicketToolArgs = z.object({
-  sessionId: SESSION_ID,
+  sessionId: OWN_SESSION_ID,
   tool: z
     .string()
     .max(64)

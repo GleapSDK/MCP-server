@@ -99,7 +99,7 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Ask Human",
       description:
-        "Ask a person on the team to decide something you may not decide: money, deletions, account and plan changes, or a choice only the team can make. They read it as a card in Gleap; the customer never sees it. Nothing happens until they decide, and their decision comes back to you as a new task. Ask one question at a time, with the facts they need. When the customer asks for a person, set customerWantsPerson: the ticket is handed to the team at once, and Gleap tells the customer that a teammate takes over.",
+        "Ask a person on the team to decide something you may not decide: money, deletions, account and plan changes, or a choice only the team can make. They read it as a card in Gleap; the customer never sees it. Nothing happens until they decide, and their decision comes back to you as a new task. Ask one question at a time, with the facts they need. To hand the ticket over because the customer wants a person (your instructions say when), set customerWantsPerson: the team gets it at once, and Gleap tells the customer that a teammate takes over.",
       inputSchema: AskHumanArgs.shape,
       annotations: WRITE,
     },

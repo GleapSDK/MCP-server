@@ -22,5 +22,5 @@ export const AskHumanArgs = z.object({
   proposal: z.string().trim().min(1).max(2_000).optional().describe("What you would do, and why in one sentence. Leave out when you have no pick."),
   yesLabel: z.string().trim().min(1).max(40).optional().describe('For a yes or no question: the button that says yes, in one to three words that name the action ("Add them", "Refund it"). Goes with noLabel; leave both out when the answer needs words.'),
   noLabel: z.string().trim().min(1).max(40).optional().describe('The button that says no ("Don\'t add", "Keep the charge").'),
-  customerWantsPerson: z.boolean().optional().describe("True when the customer asks for a person: the ticket goes to the team at once. Then `question` says what they want and `facts` is the brief for the teammate who takes over."),
+  customerWantsPerson: z.boolean().optional().describe("True to hand the ticket over because the customer wants a person: it goes to the team at once. Then `question` says what they want and `facts` is the brief for the teammate who takes over."),
 });

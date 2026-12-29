@@ -15,6 +15,6 @@ export const TellOperatorArgs = z.object({
     .boolean()
     .optional()
     .describe(
-      "true: give Operator the ticket first when it does not hold it (nobody, a teammate or another agent does). Operator then starts working on it. Leave out to only pass the words on.",
+      "true: give Operator the ticket together with the words when it does not hold it (nobody, a teammate or another agent does). Operator then starts working on it with them. Leave out to only pass the words on.",
     ),
 });

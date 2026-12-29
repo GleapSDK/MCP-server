@@ -51,7 +51,7 @@ export const registerTellOperatorTool = (server: McpServer): void => {
     {
       title: "Tell Operator",
       description:
-        "Pass your operator's words to Operator, Gleap's own agent that works on tickets: correct it, give it the cause or a fact it lacks, or ask for changes to its pull request. The words go to Operator and never to the customer; Operator writes to the customer itself, so say it in the words when the customer should get an answer. If Operator asked a question on the ticket, the words can answer it. If Operator does not hold the ticket, the words go to the agent or coding session that does, or are only kept as a note; pass giveTicket: true to give Operator the ticket first, which starts its work. The result says plainly whether Operator works with the words now (reachedOperator). To report the outcome of your own coding session use report_result or report_progress; to answer or send what waits on a card use answer_ticket_card.",
+        "Pass your operator's words to Operator, Gleap's own agent that works on tickets: correct it, give it the cause or a fact it lacks, or ask for changes to its pull request. The words go to Operator and never to the customer; Operator writes to the customer itself, so say it in the words when the customer should get an answer. If Operator asked a question on the ticket, the words can answer it. If Operator does not hold the ticket, the words go to the agent or coding session that does, or are only kept as a note; pass giveTicket: true to give Operator the ticket with the words, which starts its work. The result says plainly whether Operator works with the words now (reachedOperator). To report the outcome of your own coding session use report_result or report_progress; to answer or send what waits on a card use answer_ticket_card.",
       inputSchema: TellOperatorArgs.shape,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     },
@@ -64,18 +64,15 @@ export const registerTellOperatorTool = (server: McpServer): void => {
       const operator = operatorHoldOf(state.data);
       const isOperatorOnIt = operator.holds && !operator.isPaused;
 
-      // The ticket first: told before, another agent on the ticket would act on words meant for Operator.
+      // The words go with the ticket: told on their own, they start a second run and the customer gets two answers.
       const gaveTicket = giveTicket === true && !isOperatorOnIt;
       if (gaveTicket) {
-        const given = await gleapPost(`${ticketPath}/assign-agent`, {});
+        const given = await gleapPost(`${ticketPath}/assign-agent`, { text });
         if (given.isError) return given;
+        return outcome({ text: "Operator has the ticket now and got your words. Nothing was sent to the customer by this call.", reachedOperator: true, gaveTicket });
       }
       const told = await gleapPost(`${ticketPath}/tell`, { text });
-      if (told.isError) {
-        if (!gaveTicket) return told;
-        return { ...told, content: [...told.content, { type: "text", text: "Operator has the ticket now, but did not get your words. Call tell_operator again without giveTicket." }] };
-      }
-      if (gaveTicket) return outcome({ text: "Operator has the ticket now and got your words. Nothing was sent to the customer by this call.", reachedOperator: true, gaveTicket });
+      if (told.isError) return told;
       if (isOperatorOnIt) return outcome({ text: "Operator got your words. Nothing was sent to the customer by this call.", reachedOperator: true, gaveTicket });
       const where = operator.holds ? PAUSED : await whereTheyWent(ticketPath);
       return outcome({ text: `Operator does not work on this ticket, so it does not act on your words. ${where} ${HOW_TO_REACH}`, reachedOperator: false, gaveTicket });

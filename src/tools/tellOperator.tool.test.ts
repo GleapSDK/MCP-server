@@ -1,5 +1,5 @@
 // tell_operator passes a teammate's words to Operator on a ticket (POST /hard-tickets/tickets/{id}/tell) and, with
-// giveTicket, gives Operator the ticket first (POST .../assign-agent). The Server answers `ok` wherever the words went, so
+// giveTicket, gives Operator the ticket together with the words (POST .../assign-agent). The Server answers `ok` wherever the words went, so
 // the result has to say whether Operator got them. A customer-facing run never speaks as the team. Drives the real SDK
 // server over an in-memory transport.
 import assert from "node:assert/strict";
@@ -98,11 +98,10 @@ describe("tell_operator", () => {
     assert.equal(result.structuredContent?.reachedOperator, false);
   });
 
-  test("giveTicket gives Operator the ticket before the words", async () => {
+  test("giveTicket gives Operator the ticket and the words in one call", async () => {
     const result = await call({ ticketId: TICKET, text: WORDS, giveTicket: true });
     assert.deepEqual(writes(), [
-      { method: "post", path: "/assign-agent", data: {} },
-      { method: "post", path: "/tell", data: { text: WORDS } },
+      { method: "post", path: "/assign-agent", data: { text: WORDS } },
     ]);
     assert.equal(result.structuredContent?.gaveTicket, true);
     assert.equal(result.structuredContent?.reachedOperator, true);
@@ -115,20 +114,12 @@ describe("tell_operator", () => {
     assert.equal(result.structuredContent?.gaveTicket, false);
   });
 
-  test("Gleap refuses the hand-over: the words are not sent", async () => {
+  test("Gleap refuses the hand-over: an error with its reason, and the words are not sent on their own", async () => {
     replies["post /assign-agent"] = { status: 409, data: { message: "Operator takes no tickets here." } };
     const result = await call({ ticketId: TICKET, text: WORDS, giveTicket: true });
     assert.equal(result.isError, true);
     assert.match(textOf(result), /Operator takes no tickets here/);
     assert.deepEqual(writes().map(({ path }) => path), ["/assign-agent"]);
-  });
-
-  test("the words fail after the hand-over: an error that says Operator has the ticket", async () => {
-    replies["post /tell"] = { status: 409, data: { message: "No agent to tell." } };
-    const result = await call({ ticketId: TICKET, text: WORDS, giveTicket: true });
-    assert.equal(result.isError, true);
-    assert.match(textOf(result), /No agent to tell/);
-    assert.match(textOf(result), /Operator has the ticket/);
   });
 
   test("Operator is not shared with the person: refused with the reason, nothing written", async () => {

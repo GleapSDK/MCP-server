@@ -17,7 +17,10 @@ const API_KEY = 'work-session-test-key-51c2';
 const credentials = { 'x-gleap-api-key': API_KEY, 'x-gleap-project-id': 'work-project' };
 const workHeaders = { ...credentials, 'x-gleap-session-id': SESSION, 'x-gleap-session-purpose': 'work' };
 
-const DECISION = { question: 'Refund the second charge?', facts: 'Two charges of $49.00 on 1 May, one subscription.', proposal: 'Refund one charge.' };
+const DECISION = { question: 'Refund the second charge?', facts: 'Two charges of $49.00 on 1 May, one subscription.', proposal: 'Refund one charge.', options: [
+  { label: 'Refund one charge', leadsTo: 'The customer gets $49.00 back.' },
+  { label: 'Keep both', leadsTo: 'I explain the two charges.' },
+], recommended: 'Refund one charge' };
 const TOOLS = [
   { name: 'reply_to_customer', route: 'reply', args: { text: 'Your export is ready.' }, answer: { status: 'sent', messageId: 'm1' } },
   { name: 'answer_teammate', route: 'answer-teammate', args: { text: 'The export failed on 3 May.' }, answer: { status: 'sent' } },
@@ -82,12 +85,34 @@ describe('what each tool sends', () => {
     });
   }
 
-  test('ask_human without a proposal sends none', async () => {
+  test('ask_human without a proposal and a recommendation sends none', async () => {
     gleapApi.answerWith(() => ({ status: 200, data: { status: 'waiting', cardId: CARD } }));
-    const { question, facts } = DECISION;
-    await call('ask_human', { question, facts });
-    assert.deepEqual(gleapApi.requests[0].body, { question, facts });
+    const { question, facts, options } = DECISION;
+    await call('ask_human', { question, facts, options });
+    assert.deepEqual(gleapApi.requests[0].body, { question, facts, options });
   });
+
+  test('ask_human hands the ticket over without answers to pick from', async () => {
+    gleapApi.answerWith(() => ({ status: 200, data: { status: 'handed_over' } }));
+    const { question, facts } = DECISION;
+    await call('ask_human', { question, facts, customerWantsPerson: true });
+    assert.deepEqual(gleapApi.requests[0].body, { question, facts, customerWantsPerson: true });
+  });
+
+  const [first] = DECISION.options;
+  const unanswerable: Array<[string, Record<string, unknown>]> = [
+    ['no options', { options: undefined, recommended: undefined }],
+    ['one option', { options: [first], recommended: undefined }],
+    ['the same option twice', { options: [first, { ...first, label: 'refund ONE charge' }] }],
+    ['a recommendation that is no option', { recommended: 'Refund everything' }],
+  ];
+  for (const [what, args] of unanswerable) {
+    test(`ask_human with ${what} is refused before calling Gleap`, async () => {
+      const result = await call('ask_human', { ...DECISION, ...args });
+      assert.equal(result.isError, true);
+      assert.deepEqual(gleapApi.requests, []);
+    });
+  }
 });
 
 describe('what the agent reads', () => {

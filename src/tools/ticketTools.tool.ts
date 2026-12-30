@@ -42,7 +42,7 @@ const SHORT_DESCRIPTION = 240;
 /** Some agents read only the first 10,000 characters of an answer and lose the middle: a longer list is names alone. */
 const READABLE_CHARACTERS = 9_000;
 const MAX_FOUND = 5;
-const HOW_TO_FIND_ONE = "These are the names alone. Before you call one, call list_ticket_tools again with `tool` set to its name, or with `search` and one or two words (e.g. banner), to see what it does and its input. Those marked * wait for a person's yes.";
+const HOW_TO_FIND_ONE = "These are the names alone. Before you call one, call list_ticket_tools again with `tool` set to its name, or with `search` and one or two words (e.g. banner), to see what it does and its input. Those marked * wait for a person's yes: calling one is how you ask for it.";
 const HOW_TO_SEE_ONE = "Input schemas are left out of this long list: call list_ticket_tools again with `tool` set to a name to see that tool's input before you call it.";
 
 const shortDescriptionOf = (tool: Record<string, unknown>): string => textOf(tool.description).slice(0, SHORT_DESCRIPTION);

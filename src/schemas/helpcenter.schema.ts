@@ -209,7 +209,12 @@ export const UpdateHelpCenterArticleArgs = z.object({
     .describe(
       "Default false: provided title/description/content are merged per locale into the stored article. Set true to replace the stored localized objects entirely (removes locales you do not include).",
     ),
-  isDraft: z.boolean().optional().describe("Whether the article is a draft"),
+  isDraft: z
+    .boolean()
+    .optional()
+    .describe(
+      "true takes a live article offline; it does not keep your changes as a draft next to it (save_help_center_article_draft does). false publishes the article. Omit to leave unchanged.",
+    ),
   targetAudience: z
     .string()
     .optional()

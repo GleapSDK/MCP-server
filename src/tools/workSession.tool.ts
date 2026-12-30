@@ -65,7 +65,7 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Reply to Customer",
       description:
-        "Write to the customer of the conversation you work on. The customer reads this text, and nothing else you write. The result says `sent` (the customer has it) or `drafted` (it waits in Gleap and a person sends it, so the customer has not read it yet). Either way it is handed over: do not send the same reply again. For a teammate's question use answer_teammate, for a note to the team tell_team.",
+        "Write to the customer of the conversation you work on. The customer reads this text, and nothing else you write. The result says `sent` (the customer has it) or `drafted` (it waits in Gleap and a person sends it, so the customer has not read it yet). Either way it is handed over: do not send the same reply again. For a teammate's question use answer_teammate.",
       inputSchema: ReplyToCustomerArgs.shape,
       annotations: REACHES_CUSTOMER,
     },
@@ -85,7 +85,7 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Answer Teammate",
       description:
-        "Answer the teammate who asked you something in Gleap. They read it in the side pane next to the ticket, or in the conversation of a task that has no ticket; the customer never sees it. Use it when the task says a teammate waits for you. For a note nobody asked for use tell_team.",
+        "Answer the teammate who asked you something in Gleap. They read it in the side pane next to the ticket, or in the conversation of a task that has no ticket; the customer never sees it. Use it when the task says a teammate waits for you.",
       inputSchema: AnswerTeammateArgs.shape,
       annotations: WRITE,
     },
@@ -97,11 +97,11 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
     {
       title: "Tell Team",
       description:
-        "Leave an internal note on the ticket you work on, or in the conversation of a task that has no ticket. The whole team can read it; the customer never sees it. Use it for what the team should know, such as the cause of a problem. When you need a decision use ask_human: nobody has to answer a note.",
+        "Leave a note for the team on the ticket you work on, or in the conversation of a task that has no ticket. The customer never sees it. Only when a teammate, the workspace's instructions or your own instructions ask for one: never a summary of your work, a finding or a status on your own. When a person must do or decide something use ask_human: nobody has to answer a note.",
       inputSchema: TellTeamArgs.shape,
       annotations: WRITE,
     },
-    ({ text }) => post({ route: "team-note", body: { text }, outcomes: { sent: "Noted on the ticket for the team." } }),
+    ({ text }) => post({ route: "team-note", body: { text }, outcomes: { sent: "The team has your note." } }),
   );
 
   server.registerTool(

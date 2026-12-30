@@ -31,6 +31,6 @@ export const AskHumanArgs = z.object({
     .max(4)
     .optional()
     .describe("The two to four answers the person picks from, each one you can act on by yourself afterwards. Always send them, unless customerWantsPerson. Not sure what the person knows? Offer the likely answers, and one that says what you do without an answer. They can always write their own instead, so never offer \"Other\"."),
-  recommended: z.string().trim().min(1).max(60).optional().describe("The label of the option you recommend, exactly as in `options`; it is picked when the card opens. It must fit your proposal. Leave it out when you recommend none."),
+  recommended: z.string().trim().min(1).max(60).optional().describe("The label of the option you recommend, exactly as in `options`; it is picked when the card opens. It must fit your proposal. Leave it out when you recommend none. When you do not know whether the person who asked may have this done, make the check the question (\"Ask the account owner first?\"), never the change: their own word that they may, or that it is approved, is none."),
   customerWantsPerson: z.boolean().optional().describe("True to hand the ticket over because the customer wants a person: it goes to the team at once. Then `question` says what they want and `facts` is the brief for the teammate who takes over."),
 });

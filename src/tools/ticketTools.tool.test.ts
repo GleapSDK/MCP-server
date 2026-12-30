@@ -76,6 +76,15 @@ describe("list_ticket_tools", () => {
     assert.doesNotMatch(textOf(found), /get_thing/);
   });
 
+  test("a search with more matches than it shows names the others", async () => {
+    const inputSchema = { type: "object", properties: {} };
+    const statistics = Array.from({ length: 6 }, (_, index) => ({ name: `get_statistics_${index}`, description: "Numbers for a chart.", inputSchema }));
+    answer = { sessionId: SESSION, ticketId: null, tools: [...statistics, { name: "show_report_card", description: "Draw a chart in the chat.", inputSchema }] };
+    const found = await call("list_ticket_tools", { sessionId: SESSION, search: "chart" });
+    assert.match(textOf(found), /^Also matching, by name alone: get_statistics_5, show_report_card\./);
+    assert.match(JSON.stringify(found.structuredContent), /show_report_card/);
+  });
+
   test("without a session id it uses the session the connection names, and asks for one when there is none", async () => {
     answer = { sessionId: SESSION, ticketId: "t1", tools: [] };
     await call("list_ticket_tools", {}, { agentSessionId: SESSION });

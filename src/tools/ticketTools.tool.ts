@@ -66,7 +66,6 @@ const foundTools = (tools: Record<string, unknown>[], search: string): Record<st
     .map((tool) => ({ tool, score: scoreOf(tool) }))
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_FOUND)
     .map(({ tool }) => tool);
 };
 
@@ -113,9 +112,16 @@ const listTicketTools = async ({ sessionId, tool, search }: { sessionId?: string
   }
   const words = textOf(search);
   if (words) {
-    const found = foundTools(tools, words);
-    const text = found.length ? found.map(toolLine).join("\n") : `No ticket tool here matches "${words}". Call list_ticket_tools without \`search\` for all names.`;
-    return { content: [{ type: "text", text }], structuredContent: { ...data, tools: found } };
+    const matches = foundTools(tools, words);
+    const found = matches.slice(0, MAX_FOUND);
+    const others = matches.slice(MAX_FOUND).map(nameOf);
+    if (!found.length) {
+      return { content: [{ type: "text", text: `No ticket tool here matches "${words}". Call list_ticket_tools without \`search\` for all names.` }], structuredContent: { ...data, tools: [] } };
+    }
+    // First, so that an agent which reads only the start of a long answer still learns of them.
+    const note = others.length ? `Also matching, by name alone: ${others.join(", ")}. Call list_ticket_tools with \`tool\` set to a name to see its input.` : "";
+    const text = [note, ...found.map(toolLine)].filter(Boolean).join("\n");
+    return { content: [{ type: "text", text }], structuredContent: { ...data, ...(note ? { note } : {}), tools: found } };
   }
   if (tools.length > LONG_LIST) {
     const short = tools.map(shortTool);

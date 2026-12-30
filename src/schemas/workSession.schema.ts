@@ -22,5 +22,6 @@ export const AskHumanArgs = z.object({
   proposal: z.string().trim().min(1).max(2_000).optional().describe("What you would do, and why in one sentence. Leave out when you have no pick."),
   yesLabel: z.string().trim().min(1).max(40).optional().describe('For a yes or no question: the button that says yes, in one to three words that name the action ("Add them", "Refund it"). Goes with noLabel; leave both out when the answer needs words.'),
   noLabel: z.string().trim().min(1).max(40).optional().describe('The button that says no ("Don\'t add", "Keep the charge").'),
+  recommended: z.enum(["yes", "no"]).optional().describe('With yesLabel and noLabel: the answer your proposal comes down to; the card highlights that button. A proposal to wait, check or leave things as they are is `no`. Leave it out when you recommend neither. When you do not know whether the person who asked may have this done, make the check the question ("Ask the account owner first?"), never the change: their own word that they may, or that it is approved, is none.'),
   customerWantsPerson: z.boolean().optional().describe("True to hand the ticket over because the customer wants a person: it goes to the team at once. Then `question` says what they want and `facts` is the brief for the teammate who takes over."),
 });

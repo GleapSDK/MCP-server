@@ -113,14 +113,14 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
       inputSchema: AskHumanArgs.shape,
       annotations: WRITE,
     },
-    ({ question, facts, proposal, yesLabel, noLabel, customerWantsPerson }) =>
+    ({ question, facts, proposal, yesLabel, noLabel, recommended, customerWantsPerson }) =>
       post({
         route: "ask-human",
         body: {
           question,
           facts,
           ...(proposal ? { proposal } : {}),
-          ...(yesLabel && noLabel ? { yesLabel, noLabel } : {}),
+          ...(yesLabel && noLabel ? { yesLabel, noLabel, ...(recommended ? { recommended } : {}) } : {}),
           ...(customerWantsPerson ? { customerWantsPerson: true } : {}),
         },
         outcomes: {

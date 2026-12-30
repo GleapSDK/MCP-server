@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { z } from "zod";
 import { AnswerTeammateArgs, AskHumanArgs, ReplyToCustomerArgs, TellTeamArgs } from "../schemas/workSession.schema.js";
 import type { GleapApiResponse } from "../types/index.js";
 import { gleapPost } from "../utils/api.js";
@@ -14,6 +15,15 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: fals
 const REACHES_CUSTOMER = { ...WRITE, openWorldHint: true } as const;
 
 const UNKNOWN_OUTCOME = "Gleap did not say what happened to this. Do not send it again: end your turn and say that it is unclear.";
+
+/** Why the answers cannot stand on a card, or null. */
+const answersRefusalOf = ({ options, recommended }: Pick<z.infer<typeof AskHumanArgs>, "options" | "recommended">): string | null => {
+  if (!options) return "Not asked: send `options`, the two to four answers the person can pick from, each with what happens then. They can always write their own answer.";
+  const labels = options.map(({ label }) => label.toLowerCase());
+  if (new Set(labels).size < labels.length) return "Not asked: two options have the same label. Name each answer differently.";
+  if (recommended && !labels.includes(recommended.toLowerCase())) return "Not asked: `recommended` names none of the options. Use the label of one of them.";
+  return null;
+};
 
 /** What the agent reads for each `status` the route answers with. */
 type Outcomes = Readonly<Record<string, string>>;
@@ -113,20 +123,24 @@ export const registerWorkSessionTools = (server: McpServer, sessionId: string): 
       inputSchema: AskHumanArgs.shape,
       annotations: WRITE,
     },
-    ({ question, facts, proposal, yesLabel, noLabel, recommended, customerWantsPerson }) =>
-      post({
+    ({ question, facts, proposal, options, recommended, customerWantsPerson }) => {
+      if (!customerWantsPerson) {
+        const refusal = answersRefusalOf({ options, recommended });
+        if (refusal) return failure(refusal);
+      }
+      return post({
         route: "ask-human",
         body: {
           question,
           facts,
           ...(proposal ? { proposal } : {}),
-          ...(yesLabel && noLabel ? { yesLabel, noLabel, ...(recommended ? { recommended } : {}) } : {}),
-          ...(customerWantsPerson ? { customerWantsPerson: true } : {}),
+          ...(customerWantsPerson ? { customerWantsPerson: true } : { options, ...(recommended ? { recommended } : {}) }),
         },
         outcomes: {
           waiting: "Asked: this waits for a person on the team. Do not ask again and do not look for another way. Finish what does not depend on it, then end your turn: their decision comes back to you as a new task.",
           handed_over: "Handed over: a person on the team has the ticket now, and Gleap tells the customer that a teammate takes over. Write nothing more to them and end your turn.",
         },
-      }),
+      });
+    },
   );
 };

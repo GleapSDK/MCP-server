@@ -125,6 +125,28 @@ const wrongCustomer = (toolName: string): GleapApiResponse => {
   };
 };
 
+/** The Server's code (`error.details.type`) for a ticket of this customer from before the history their turn may open. */
+const OLDER_TICKET_TYPE = "contact_history_limited";
+
+const isOlderTicketRefusal = (body: unknown): boolean => {
+  const at = (value: unknown, key: string): unknown =>
+    typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+  return at(at(at(body, "error"), "details"), "type") === OLDER_TICKET_TYPE;
+};
+
+const olderTicket = (toolName: string): GleapApiResponse => {
+  const message =
+    `${toolName}: this ticket is older than the conversations that this customer's runs can open. ` +
+    "If the customer asks about it, say that you can only open recent conversations here and that a teammate can look up older ones. " +
+    "Never say that the ticket does not exist or belongs to someone else. " +
+    "This is a boundary, not a transient error: do not retry; use ask_human if a teammate should check.";
+  return {
+    isError: true,
+    content: [{ type: "text", text: message }],
+    structuredContent: { error: true, sessionScope: true, message },
+  };
+};
+
 // Still a refusal (fail closed), but an honest one: the ownership lookup
 // itself failed, which says nothing about whose ticket it is.
 const ownershipUnverified = (toolName: string): GleapApiResponse => {
@@ -136,6 +158,13 @@ const ownershipUnverified = (toolName: string): GleapApiResponse => {
     content: [{ type: "text", text: message }],
     structuredContent: { error: true, sessionScope: true, transient: true, message },
   };
+};
+
+type TicketOwnership = "own" | "other" | "older" | "unverified";
+
+const ownershipRefusal = (toolName: string, ownership: Exclude<TicketOwnership, "own">): GleapApiResponse => {
+  if (ownership === "unverified") return ownershipUnverified(toolName);
+  return ownership === "older" ? olderTicket(toolName) : wrongCustomer(toolName);
 };
 
 const sessionIdOf = (session: unknown): string | null => {
@@ -182,7 +211,7 @@ const ownsTicket = ({
 const ticketOwnership = async (
   ticketId: string,
   sessionScope: string,
-): Promise<"own" | "other" | "unverified"> => {
+): Promise<TicketOwnership> => {
   const scopeTicket = getScopeTicket();
   if (scopeTicket && ticketId === scopeTicket) return "own";
   try {
@@ -196,6 +225,7 @@ const ticketOwnership = async (
     const ticket: TicketOwnerFields = resp.data && typeof resp.data === "object" ? resp.data : {};
     return ownsTicket({ ticket, sessionScope, scopeTicket }) ? "own" : "other";
   } catch (err) {
+    if (err instanceof AxiosError && isOlderTicketRefusal(err.response?.data)) return "older";
     // No answer, or a server-side failure: nothing was learned about the owner.
     const isTransient =
       err instanceof AxiosError &&
@@ -313,7 +343,7 @@ const SCOPED_ARG_RULES: Record<
       const ownership = await ticketOwnership(ticketId, sessionScope);
       if (ownership !== "own") {
         return {
-          refusal: ownership === "unverified" ? ownershipUnverified(toolName) : wrongCustomer(toolName),
+          refusal: ownershipRefusal(toolName, ownership),
         };
       }
     }
@@ -374,7 +404,7 @@ const pinnedRunCall = async (
     if (NEVER_UNDER_SCOPE.has(name) || handlerArgs[0]?.scope === "team") return scopeDenied(name);
     const ownership = await ticketOwnership(pin, sessionScope);
     if (ownership !== "own") {
-      return ownership === "unverified" ? ownershipUnverified(name) : wrongCustomer(name);
+      return ownershipRefusal(name, ownership);
     }
   }
   return handler(...handlerArgs);
@@ -414,7 +444,7 @@ export const applySessionScopePolicy = (server: McpServer): void => {
       }
       const ownership = await ticketOwnership(ticketId, sessionScope);
       if (ownership !== "own") {
-        return ownership === "unverified" ? ownershipUnverified(name) : wrongCustomer(name);
+        return ownershipRefusal(name, ownership);
       }
       // Secondary ticket references must pass the same check: `link_tickets`
       // asserts only its `ticketId` otherwise, letting a scoped run attach
@@ -426,7 +456,7 @@ export const applySessionScopePolicy = (server: McpServer): void => {
       if (linkedTicketId) {
         const linkedOwnership = await ticketOwnership(linkedTicketId, sessionScope);
         if (linkedOwnership !== "own") {
-          return linkedOwnership === "unverified" ? ownershipUnverified(name) : wrongCustomer(name);
+          return ownershipRefusal(name, linkedOwnership);
         }
       }
       return handler(...handlerArgs);

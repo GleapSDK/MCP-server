@@ -215,7 +215,8 @@ Use these tools after a human approves the content plan:
 | `get_newsletter_draft` | Full newsletter draft content and review link |
 | `create_email` | Unpublished email of any kind: `newsletter`, `automated` or `kai` (Kai-written) |
 | `update_email` | Revise any unsent draft email (content, look, Kai-written config), or the content and look of a live/paused automated email in place (queued sends keep going with the new content) |
-| `get_email` | Any email's content, kind, look, Kai-written config and review link |
+| `get_email` | Any email's content, kind, look, email group, Kai-written config and review link |
+| `get_email_groups` | The project's email groups (id, name, how many contacts left, in use or not) |
 
 Creation requires `name`, `subject` (locale-to-string map), and `message`
 (locale-to-TipTap-document map). Do not wrap inputs in `localized`; the tools
@@ -224,6 +225,12 @@ Emails also take `customSender: { senderName, senderEmail }`, a From name and
 address of their own instead of the project's sender. The address must be on one
 of the workspace's sending domains, verified before publishing. On the update
 tools `null` goes back to the default sender.
+Every marketing email belongs to an email group, and its unsubscribe link stops
+that group only. Emails take `emailGroup`, an id from `get_email_groups`;
+without one an email belongs to the project's first group (normally Newsletter),
+and an unknown id is refused. Passing one makes a triggered email a marketing
+email, so it is refused together with `emailCategory: "conversational"`, which
+has no group.
 News creation also accepts `subType: "NEWS"` or `"CHANGELOG"`.
 Updates take `draftId` and the content fields being changed. Use existing
 `get_news` / `get_news_item` to find and read news drafts.

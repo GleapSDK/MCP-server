@@ -126,6 +126,7 @@ const OPEN_TOOLS = [
   "get_teams",
   "get_users",
   "get_agents",
+  "get_email_groups",
   "get_setup_status",
   "set_ai_mode",
   "update_workflow",

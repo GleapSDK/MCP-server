@@ -172,6 +172,10 @@ export const kaiPublishProblem = (email: Doc): string | null => {
   return null;
 };
 
+// One-off emails are always marketing; triggered ones default to conversational.
+const storedEmailCategory = (email: Doc) =>
+  email.frequencyType === "fixed" || email.emailCategory === "marketing" ? "marketing" : "conversational";
+
 /** The look-related fields of a stored email, for tool results. */
 export const lookView = (email: Doc) => ({
   kind: emailKind(email),
@@ -179,7 +183,8 @@ export const lookView = (email: Doc) => ({
   emailTemplate: templateIdOf(email.emailTemplate) ?? null,
   preheader: email.preheader ?? null,
   tracking: storedTracking(email),
-  // One-off emails are always marketing; triggered ones default to conversational.
-  emailCategory: email.frequencyType === "fixed" || email.emailCategory === "marketing" ? "marketing" : "conversational",
+  emailCategory: storedEmailCategory(email),
+  // Conversational emails have no group; a marketing email without a stored one belongs to the project's first group.
+  emailGroup: storedEmailCategory(email) === "marketing" ? email.emailGroup ?? null : null,
   kai: email.kai ?? null,
 });

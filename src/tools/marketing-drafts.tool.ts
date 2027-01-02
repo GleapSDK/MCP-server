@@ -8,6 +8,7 @@ import {
   DEFAULT_STYLE_BY_KIND, EMAIL_KINDS, EMAIL_STYLES, EmailKind, EmailStyle, KAI_DEFAULTS, KAI_SOURCES, KaiInput,
   defaultTracking, emailKind, kaiProblem, lookView, mergeKai, storedEmailStyle, templateIdOf, trackingForStyleChange,
 } from "../utils/emailKinds.js";
+import { emailGroup } from "../schemas/emailGroups.schema.js";
 import { customSender, customSenderUpdate } from "../schemas/emailSender.schema.js";
 import { type CustomSender, customSenderFields } from "../utils/emailSender.js";
 import { IMAGE_NODE_HELP, localizedImageNodeProblems, resolveImageUrl } from "../utils/images.js";
@@ -111,13 +112,16 @@ const kaiUpdate = z.object({
 
 // -------- Schemas --------
 
-const CreateNewsletterDraftArgs = CreateDraftArgs.extend({ ...lookFields, preheader: preheader.optional(), customSender: customSender.optional() }).strict();
+const CreateNewsletterDraftArgs = CreateDraftArgs.extend({
+  ...lookFields, preheader: preheader.optional(), customSender: customSender.optional(), emailGroup: emailGroup.optional(),
+}).strict();
 const GetDraftArgs = z.object({ draftId }).strict();
 const UpdateDraftArgs = CreateDraftArgs.partial().extend({ draftId }).strict();
 const UpdateNewsletterDraftArgs = UpdateDraftArgs.extend({
   ...lookFields,
   preheader: preheader.nullable().optional().describe(`${preheader.description} null removes it.`),
   customSender: customSenderUpdate,
+  emailGroup: emailGroup.optional(),
 }).strict();
 const UpdateNewsDraftArgs = UpdateDraftArgs.extend({
   coverImageUrl: coverImageUrl.nullable().optional().describe(`${coverImageUrl.description} null removes the cover.`),
@@ -127,7 +131,10 @@ const ListNewslettersArgs = z.object({
   limit: z.number().int().min(1).max(100).default(20),
 }).strict();
 const emailCategory = z.enum(["conversational", "marketing"]).describe(
-  "How a triggered email is sent. conversational (default for automated and Kai-written triggered emails): like a personal email, with no unsubscribe link, for onboarding, account and follow-up emails. marketing: with a one-click unsubscribe link, for promotions, offers and announcements. One-off emails (newsletters, one-off Kai-written) are always marketing. Contacts who unsubscribed never get either.",
+  "How a triggered email is sent. conversational (default for automated and Kai-written triggered emails): like a personal email, with no unsubscribe link and no email group, for onboarding, account and follow-up emails. marketing: belongs to an email group (emailGroup) and has a one-click unsubscribe link that stops the emails of that group only, for promotions, offers and announcements. One-off emails (newsletters, one-off Kai-written) are always marketing. Contacts who stopped all emails never get either.",
+);
+const emailGroupOfAnyKind = emailGroup.optional().describe(
+  `${emailGroup.description} Passing one makes a triggered email a marketing email, so it does not go together with emailCategory conversational.`,
 );
 const CreateEmailArgs = z.object({
   kind: z.enum(EMAIL_KINDS).describe(EMAIL_KINDS_HELP),
@@ -142,6 +149,7 @@ const CreateEmailArgs = z.object({
   ...lookFields,
   preheader: preheader.optional(),
   emailCategory: emailCategory.optional(),
+  emailGroup: emailGroupOfAnyKind,
   kai: kaiCreate.optional(),
 }).strict();
 const UpdateEmailArgs = z.object({
@@ -154,6 +162,7 @@ const UpdateEmailArgs = z.object({
   preheader: preheader.nullable().optional().describe(`${preheader.description} null removes it.`),
   customSender: customSenderUpdate,
   emailCategory: emailCategory.optional(),
+  emailGroup: emailGroupOfAnyKind,
   kai: kaiUpdate.optional(),
 }).strict();
 
@@ -184,7 +193,7 @@ const publishedEditProblem = (data: Record<string, any>, hasKaiChange: boolean):
     return `This email is ${String(data.status)}; only drafts and live or paused automated emails can be revised.`;
   }
   if (hasKaiChange) {
-    return "The Kai-written config (kai) of a published email cannot be changed here: emails Kai already wrote or holds for review would keep the old instructions. Change it in the Gleap dashboard. Subject, message, preheader, sender, customSender, name, look and emailCategory can be edited here without pausing.";
+    return "The Kai-written config (kai) of a published email cannot be changed here: emails Kai already wrote or holds for review would keep the old instructions. Change it in the Gleap dashboard. Subject, message, preheader, sender, customSender, name, look, emailCategory and emailGroup can be edited here without pausing.";
   }
   return null;
 };
@@ -246,7 +255,9 @@ function reviewResponse(
 // `keepStatus` leaves status out: an edit of a published email never changes it
 // (status draft would unpublish a live email and drop its queued sends).
 function draftBody(
-  args: { name?: string; subject?: unknown; message?: unknown; sender?: string; preheader?: unknown; customSender?: CustomSender | null },
+  args: {
+    name?: string; subject?: unknown; message?: unknown; sender?: string; preheader?: unknown; customSender?: CustomSender | null; emailGroup?: string;
+  },
   { keepStatus = false, storedConfig }: { keepStatus?: boolean; storedConfig?: unknown } = {},
 ) {
   return {
@@ -255,6 +266,7 @@ function draftBody(
       subject: args.subject ? { localized: args.subject } : undefined,
       message: args.message ? { localized: args.message } : undefined,
       sender: args.sender,
+      emailGroup: args.emailGroup,
       status: keepStatus ? undefined : "draft",
     }),
     ...(args.preheader === null ? { preheader: null } : args.preheader ? { preheader: { localized: args.preheader } } : {}),
@@ -344,6 +356,8 @@ async function imageFields(args: { message?: unknown; coverImageUrl?: string | n
   return { fields: { coverImageUrl: cover.url } };
 }
 
+const GROUP_NEEDS_MARKETING = "A conversational email has no unsubscribe link and belongs to no email group. Drop emailGroup, or pass emailCategory marketing.";
+
 const DRAFT_ONLY = "Never publishes, schedules or sends; publishing needs the operator's approval of the finished email.";
 
 const slimEmail = (email: any): Record<string, unknown> => {
@@ -360,7 +374,7 @@ export function registerMarketingDraftTools(server: McpServer) {
     const updateSchema = email ? UpdateNewsletterDraftArgs : UpdateNewsDraftArgs;
     const coverHelp = email ? "" : " Optional coverImageUrl sets the cover image.";
     const createLookHelp = email
-      ? ` A newsletter is a fixed one-off email; for automated or Kai-written emails use create_email. Optional emailStyle (look, default company), preheader and tracking. ${EMAIL_LOOKS_HELP}`
+      ? ` A newsletter is a fixed one-off email; for automated or Kai-written emails use create_email. Optional emailGroup (what its unsubscribe link stops, see get_email_groups), emailStyle (look, default company), preheader and tracking. ${EMAIL_LOOKS_HELP}`
       : "";
     const updateLookHelp = email
       ? " emailStyle, emailTemplate, preheader and tracking change the look; tracking still at the old look's default follows a look change."
@@ -448,6 +462,7 @@ export function registerMarketingDraftTools(server: McpServer) {
     const kai = kind === "kai" ? mergeKai(undefined, { ...(kaiInput as KaiInput | undefined), enabled: true }) : undefined;
     const fixed = kind === "newsletter" || (kind === "kai" && delivery === "one_off");
     if (fixed && requestedCategory === "conversational") return fail("One-off emails are always marketing emails with an unsubscribe link; conversational is only for triggered emails.");
+    if (requestedCategory === "conversational" && content.emailGroup) return fail(GROUP_NEEDS_MARKETING);
     const draft = draftBody(content);
     const kaiIssue = kai ? kaiProblem(kai, draft) : null;
     if (kaiIssue) return fail(kaiIssue);
@@ -461,7 +476,7 @@ export function registerMarketingDraftTools(server: McpServer) {
       ...(kai ? { kai } : {}),
       type: "EMAIL", actionType: "email", format: "personal",
       frequencyType: fixed ? "fixed" : "dynamic", frequency: "once", frequencyDays: 0, trigger: null,
-      emailCategory: fixed ? "marketing" : (requestedCategory ?? "conversational"),
+      emailCategory: fixed ? "marketing" : (requestedCategory ?? (content.emailGroup ? "marketing" : "conversational")),
     };
     return reviewResponse(await gleapPost("/engagement/emails", body), true,
       (data) => data.type === "EMAIL" && emailKind(data) === kind && lookSaved(data, body));
@@ -469,8 +484,8 @@ export function registerMarketingDraftTools(server: McpServer) {
 
   server.registerTool("update_email", {
     title: "Update Email",
-    description: `Revise an email. Drafts of any kind: content, look (emailStyle, emailTemplate, preheader, tracking), emailCategory and the Kai-written config (kai, merged into what is stored). ` +
-      "Live automated (triggered) emails, and paused ones that were live, are edited in place: subject, message, preheader, sender, customSender, name, emailStyle, emailTemplate, tracking and emailCategory. " +
+    description: `Revise an email. Drafts of any kind: content, look (emailStyle, emailTemplate, preheader, tracking), emailCategory, emailGroup and the Kai-written config (kai, merged into what is stored). ` +
+      "Live automated (triggered) emails, and paused ones that were live, are edited in place: subject, message, preheader, sender, customSender, name, emailStyle, emailTemplate, tracking, emailCategory and emailGroup. " +
       "A live email stays live, its queued sends keep going and go out with the new content; edits reach the next recipients right away, so change a live email only with the operator's approval of the change. " +
       "Never pause an email just to edit it: pausing drops every queued send for good. " +
       "Refused: kai on a published email (Gleap dashboard), and any change to a sent one-off email (newsletter). Only the fields you pass are written; trigger, audience, frequency and status never change here (trigger and audience: configure_email_automation). " +
@@ -484,6 +499,7 @@ export function registerMarketingDraftTools(server: McpServer) {
     const lookArgs: LookArgs = { emailStyle: style, emailTemplate: template, tracking: requestedTracking };
     const hasChanges = [...Object.values(content), ...Object.values(lookArgs), kaiInput, requestedCategory].some((value) => value !== undefined);
     if (!hasChanges) return fail("Provide at least one field to update.");
+    if (requestedCategory === "conversational" && content.emailGroup) return fail(GROUP_NEEDS_MARKETING);
     const current = await gleapGet(`/engagement/emails/${id}`);
     if (apiFailed(current)) return { ...current, isError: true };
     const data = current.structuredContent;
@@ -502,7 +518,8 @@ export function registerMarketingDraftTools(server: McpServer) {
     if (requestedCategory === "conversational" && data.frequencyType === "fixed") {
       return fail("One-off emails are always marketing emails with an unsubscribe link; conversational is only for triggered emails.");
     }
-    const body: Record<string, any> = { ...draft, ...look.fields, ...(kai ? { kai } : {}), ...(requestedCategory ? { emailCategory: requestedCategory } : {}) };
+    const category = requestedCategory ?? (content.emailGroup ? "marketing" : undefined);
+    const body: Record<string, any> = { ...draft, ...look.fields, ...(kai ? { kai } : {}), ...(category ? { emailCategory: category } : {}) };
     const expectedKind = emailKind({ ...data, ...body });
     return reviewResponse(await gleapPut(`/engagement/emails/${id}`, body), true,
       (saved) => saved.type === "EMAIL" && emailKind(saved) === expectedKind && lookSaved(saved, body) && (lookDrift(saved, data, body) ?? true),
@@ -511,7 +528,7 @@ export function registerMarketingDraftTools(server: McpServer) {
 
   server.registerTool("get_email", {
     title: "Get Email",
-    description: "Read any email (newsletter, automated or Kai-written, draft or live): its localized content, kind, look (emailStyle, preheader, tracking), Kai-written config and dashboard reviewUrl. Trigger and audience: get_email_automation.",
+    description: "Read any email (newsletter, automated or Kai-written, draft or live): its localized content, kind, look (emailStyle, preheader, tracking), emailCategory, emailGroup (null on a marketing email: the project's first group), Kai-written config and dashboard reviewUrl. Trigger and audience: get_email_automation.",
     inputSchema: z.object({ emailId }).strict().shape,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ emailId: id }) => {

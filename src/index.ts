@@ -36,6 +36,7 @@ import { registerMessageTools } from "./tools/message.tool.js";
 import { registerNewsTools } from "./tools/news.tool.js";
 import { registerMarketingDraftTools } from "./tools/marketing-drafts.tool.js";
 import { registerEmailAutomationTools } from "./tools/email-automation.tool.js";
+import { registerEmailGroupTools } from "./tools/emailGroups.tool.js";
 import { registerOutboundContentTools } from "./tools/outbound-content.tool.js";
 import { registerOutboundTools } from "./tools/outbound.tool.js";
 import { registerTargetingTools } from "./tools/targeting.tool.js";
@@ -219,6 +220,7 @@ const buildServer = (creds: Creds | null): McpServer => {
   const notForChatGpt = toolNamesRegisteredBy(server, () => {
     registerMarketingDraftTools(server);
     registerEmailAutomationTools(server);
+    registerEmailGroupTools(server);
     registerSequenceTools(server);
     registerOutboundTools(server);
     registerOutboundContentTools(server);
